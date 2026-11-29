@@ -5,6 +5,7 @@
  * Campagnes (liste filtrable et paginée), Segments (audiences), Performance (entonnoir, classement).
  * Aucun formulaire en modale : création / édition / détail ont leurs propres pages.
  */
+import { useUserOptions } from "@/lib/hooks/useUserOptions";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -104,7 +105,7 @@ function CampaignListRow({ row, target, actions }: { row: Row; target: number; a
 
 export function CampaignsHub() {
   const router = useRouter();
-  const { can } = usePermissions();
+  const { can, role } = usePermissions();
   const canWrite = can("campaigns:write");
   const canSend = can("campaigns:send");
   const pathname = usePathname();
@@ -117,6 +118,9 @@ export function CampaignsHub() {
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
   const [segmentFilter, setSegmentFilter] = useState<string | undefined>();
+  // Filtre « Créée par » : rôles qui voient tous les leads (Administrateur, Manager, Lecteur).
+  const [creatorFilter, setCreatorFilter] = useState<string | undefined>();
+  const people = useUserOptions(role !== "COMMERCIAL");
   const [sort, setSort] = useState("recent");
   const [view, setView] = useState<"list" | "cards">("list");
   const [page, setPage] = useState(1);
@@ -147,7 +151,7 @@ export function CampaignsHub() {
     void load();
   }, [load]);
 
-  useEffect(() => setPage(1), [status, query, segmentFilter, sort]);
+  useEffect(() => setPage(1), [status, query, segmentFilter, creatorFilter, sort]);
 
   const setTab = (t: Tab) => router.replace(t === "campaigns" ? pathname : `${pathname}?tab=${t}`, { scroll: false });
   const changeView = (v: "list" | "cards") => {
@@ -179,6 +183,7 @@ export function CampaignsHub() {
       (c) =>
         (status === "all" || filterKey(c) === status) &&
         (!segmentFilter || c.segment?.id === segmentFilter) &&
+        (!creatorFilter || c.createdById === creatorFilter) &&
         (!q || [c.name, c.template?.name, c.segment?.name, c.subject].join(" ").toLowerCase().includes(q)),
     );
     const replyRate = (c: Row) => rate(c.metrics.replies, c.metrics.sent);
@@ -188,7 +193,7 @@ export function CampaignsHub() {
       : sort === "status" ? STATUS_ORDER.indexOf(filterKey(a)) - STATUS_ORDER.indexOf(filterKey(b))
       : dayjs(b.updatedAt).valueOf() - dayjs(a.updatedAt).valueOf(),
     );
-  }, [campaigns, status, segmentFilter, query, sort]);
+  }, [campaigns, status, segmentFilter, creatorFilter, query, sort]);
 
   const pageSize = view === "cards" ? 9 : PAGE_SIZE;
   const paged = visible.slice((page - 1) * pageSize, page * pageSize);
@@ -329,6 +334,19 @@ export function CampaignsHub() {
                 optionFilterProp="label"
                 style={{ width: 190 }}
               />
+              {role !== "COMMERCIAL" && (
+                <Select
+                  allowClear
+                  placeholder="Créée par"
+                  value={creatorFilter}
+                  onChange={setCreatorFilter}
+                  // Seules les personnes ayant créé au moins une campagne.
+                  options={people.filter((u) => campaigns.some((c) => c.createdById === u.id)).map((u) => ({ value: u.id, label: u.name }))}
+                  showSearch
+                  optionFilterProp="label"
+                  style={{ width: 170 }}
+                />
+              )}
               <Select
                 value={sort}
                 onChange={setSort}

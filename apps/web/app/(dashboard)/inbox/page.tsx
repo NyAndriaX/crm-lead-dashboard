@@ -4,6 +4,7 @@
  * Page /inbox — boîte de réception des réponses prospects (R-01 → R-04).
  * Deux panneaux : liste triée par Claude (catégories) + lecture du fil et réponse.
  */
+import { assignableUsers, useUserOptions } from "@/lib/hooks/useUserOptions";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -95,6 +96,9 @@ function Inbox() {
   const [search, setSearch] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [view, setView] = useState<View>("replies");
+  // Filtre « par personne » (réponses des leads d'un commercial) : rôles qui voient tous les leads.
+  const [assignee, setAssignee] = useState<string | undefined>();
+  const people = useUserOptions(role !== "COMMERCIAL");
   const [category, setCategory] = useState<string>(urlParams.get("category") ?? "all");
   const [loading, setLoading] = useState(false);
   const [opened, setOpened] = useState<ThreadItem | null>(null);
@@ -114,6 +118,7 @@ function Inbox() {
       if (unreadOnly) params.set("unreadOnly", "true");
       params.set("view", view);
       if (leadFilter) params.set("leadId", leadFilter);
+      if (assignee) params.set("assignedToId", assignee);
       const r = await api.get<{ data: InboxItem[]; total: number }>(`/inbox?${params.toString()}`);
       setData(r.data.data);
       setTotal(r.data.total);
@@ -122,7 +127,7 @@ function Inbox() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, search, unreadOnly, view, leadFilter]);
+  }, [page, pageSize, search, unreadOnly, view, leadFilter, assignee]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -349,6 +354,16 @@ function Inbox() {
             { value: "all", label: "Tous" },
           ]}
         />
+        {role !== "COMMERCIAL" && (
+          <Select
+            allowClear placeholder="Commercial"
+            value={assignee}
+            onChange={(v) => { setAssignee(v); setPage(1); }}
+            options={assignableUsers(people).map((u) => ({ value: u.id, label: u.name }))}
+            style={{ minWidth: 180 }}
+            showSearch optionFilterProp="label"
+          />
+        )}
         <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--nb-text-3)" }}>
           <InboxOutlined /> {total} message(s) · {unread} non lu(s) sur cette page
         </span>

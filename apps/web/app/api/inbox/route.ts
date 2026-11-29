@@ -8,6 +8,8 @@ export const dynamic = "force-dynamic";
 const querySchema = z.object({
   search: z.string().trim().max(200).optional(),
   leadId: z.string().trim().min(1).optional(),
+  /** Filtre « par personne » : réponses des leads assignés à ce commercial. */
+  assignedToId: z.string().trim().min(1).optional(),
   unreadOnly: z.enum(["true", "false"]).optional(),
   direction: z.enum(["inbound", "outbound"]).optional(),
   view: z.enum(["replies", "unmatched", "auto", "all"]).optional(),
@@ -21,6 +23,7 @@ export const GET = handler(async (req) => {
   const result = await listInbox({
     search: q.search,
     leadId: q.leadId,
+    assignedToId: q.assignedToId,
     unreadOnly: q.unreadOnly === "true",
     direction: q.direction,
     view: q.view,

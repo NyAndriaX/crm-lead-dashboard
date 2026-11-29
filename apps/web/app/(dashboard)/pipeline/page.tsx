@@ -9,6 +9,7 @@
  * - Filtres : commercial assigné, source, tag, score minimum (PL-04).
  * - Bandeau de métriques : total leads, taux conversion par étape, durée moy. (PL-05).
  */
+import { assignableUsers, useUserOptions } from "@/lib/hooks/useUserOptions";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -51,7 +52,6 @@ type Lead = {
   lastActionAt: string | null;
 };
 
-type UserOption = { id: string; name: string; email: string };
 
 type StageMetric = {
   id: string;
@@ -92,11 +92,11 @@ function fullName(l: Lead): string {
 
 export default function PipelinePage() {
   const { can, ownLeadsOnly } = usePermissions();
-  const canAssign = can("leads:assign");
   const canMove = can("pipeline:manage");
   const [stages, setStages] = useState<Stage[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [users, setUsers] = useState<UserOption[]>([]);
+  // Noms des utilisateurs (filtre « par personne » et commercial affiché sur les cartes) : rôles qui voient tout.
+  const users = useUserOptions(!ownLeadsOnly);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [filterAssignee, setFilterAssignee] = useState<string | undefined>();
@@ -125,22 +125,19 @@ export default function PipelinePage() {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [stagesRes, metricsRes, usersRes] = await Promise.all([
+      const [stagesRes, metricsRes] = await Promise.all([
         api.get<{ data: Stage[] }>("/pipeline-stages"),
         api.get<{ data: Metrics }>("/pipeline/metrics"),
-        // Liste des utilisateurs réservée à qui peut assigner : sans cela, son refus (403) bloquait toute la page.
-        canAssign ? api.get<{ data: UserOption[] }>("/users") : Promise.resolve({ data: { data: [] as UserOption[] } }),
       ]);
       setStages(stagesRes.data.data);
       setMetrics(metricsRes.data.data);
-      setUsers(usersRes.data.data);
       await fetchLeads();
     } catch {
       message.error("Erreur de chargement de la vue pipeline.");
     } finally {
       setLoading(false);
     }
-  }, [fetchLeads, canAssign]);
+  }, [fetchLeads]);
 
   useEffect(() => { void fetchAll(); }, [fetchAll]);
 
@@ -317,7 +314,7 @@ export default function PipelinePage() {
           allowClear
           style={{ width: 240 }}
         />
-        {canAssign && (
+        {!ownLeadsOnly && (
           <Select
             placeholder="Commercial assigné"
             allowClear
@@ -325,7 +322,7 @@ export default function PipelinePage() {
             onChange={setFilterAssignee}
             style={{ width: 190 }}
             showSearch
-            options={users.map((u) => ({ value: u.id, label: u.name }))}
+            options={assignableUsers(users).map((u) => ({ value: u.id, label: u.name }))}
             filterOption={(input, opt) => String(opt?.label ?? "").toLowerCase().includes(input.toLowerCase())}
           />
         )}

@@ -42,6 +42,8 @@ export type CampaignRow = {
   dailyLimit: number | null;
   stats: unknown;
   config: CampaignConfig | null;
+  /** Auteur de la campagne (filtre « Créée par »). */
+  createdById?: string | null;
   createdAt?: string;
   updatedAt?: string;
   template: TemplateOpt | null;

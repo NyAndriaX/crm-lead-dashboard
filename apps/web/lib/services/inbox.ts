@@ -19,6 +19,8 @@ export type InboxView = "replies" | "unmatched" | "auto" | "all";
 export type InboxFilter = {
   search?: string;
   leadId?: string;
+  /** Réponses des leads assignés à ce commercial (filtre « par personne »). */
+  assignedToId?: string;
   unreadOnly?: boolean;
   direction?: "inbound" | "outbound";
   view?: InboxView;
@@ -141,6 +143,7 @@ export async function listInbox(filter: InboxFilter, scope: Prisma.InboxMessageW
 
   // Les brouillons IA ne sont pas des messages envoyés : visibles seulement dans la conversation.
   where.isDraft = false;
+  if (filter.assignedToId) where.lead = { assignedToId: filter.assignedToId };
   if (filter.unreadOnly) where.isRead = false;
   if (filter.search) {
     const search = filter.search.trim();

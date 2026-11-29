@@ -1,6 +1,7 @@
 "use client";
 
 /** Fiche lead « 360° » : identité, étape commerciale, analyse IA, activité unifiée et contexte. */
+import { useUserOptions } from "@/lib/hooks/useUserOptions";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -167,7 +168,12 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
   useEffect(() => { if (canAssign) api.get<{ data: UserLite[] }>("/users").then((r) => setUsers(r.data.data)).catch(() => {}); }, [canAssign]);
   useEffect(() => { api.get<{ data: TagRef[] }>("/tags").then((r) => setTagsRef(r.data.data ?? [])).catch(() => {}); }, []);
 
-  const userName = useCallback((uid: string) => users.find((u) => u.id === uid)?.name ?? "un commercial", [users]);
+  // Lecteur (voit tout sans pouvoir assigner) : noms via la liste allégée /users/options.
+  const people = useUserOptions(!canAssign && !ownLeadsOnly);
+  const userName = useCallback(
+    (uid: string) => users.find((u) => u.id === uid)?.name ?? people.find((u) => u.id === uid)?.name ?? "un commercial",
+    [users, people],
+  );
 
   const changeStatus = async (to: LeadStatus) => {
     try {
@@ -412,7 +418,7 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
                     />
                   ) : (
                     <span style={{ fontSize: 13.5, color: "var(--nb-text-2)" }}>
-                      {lead.assignedToId ? (ownLeadsOnly ? "Vous" : "Assigné à un commercial") : "Aucun commercial"}
+                      {lead.assignedToId ? (ownLeadsOnly ? "Vous" : userName(lead.assignedToId)) : "Aucun commercial"}
                     </span>
                   )}
                 </div>

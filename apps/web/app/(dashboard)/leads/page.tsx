@@ -1,5 +1,6 @@
 "use client";
 
+import { assignableUsers, useUserOptions } from "@/lib/hooks/useUserOptions";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -34,7 +35,7 @@ interface UserLite { id: string; name: string; email: string }
 interface TagDTO { id: string; name: string; color: string | null }
 interface SequenceLite { id: string; name: string }
 
-type Filters = { q?: string; status?: string; source?: string; scoreMin?: number; tag?: string };
+type Filters = { q?: string; status?: string; source?: string; scoreMin?: number; tag?: string; assignedToId?: string };
 
 interface CreateLeadForm {
   email?: string; phone?: string; firstName?: string; lastName?: string;
@@ -53,6 +54,8 @@ function LeadsPageInner() {
   const { can, ownLeadsOnly } = usePermissions();
   const canWrite = can("leads:write");
   const canBulk = canWrite || can("leads:assign") || can("leads:delete");
+  // Filtre « par personne » : pour les rôles qui voient tous les leads (Administrateur, Manager, Lecteur).
+  const people = useUserOptions(!ownLeadsOnly);
   const [rows, setRows] = useState<LeadDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
@@ -322,6 +325,16 @@ function LeadsPageInner() {
           showSearch
           filterOption={(input, opt) => String(opt?.value ?? "").toLowerCase().includes(input.toLowerCase())}
         />
+        {!ownLeadsOnly && (
+          <Select
+            allowClear placeholder="Commercial"
+            options={assignableUsers(people).map((u) => ({ value: u.id, label: u.name }))}
+            value={filters.assignedToId}
+            onChange={(v) => setFilter("assignedToId", v)}
+            style={{ minWidth: 170 }}
+            showSearch optionFilterProp="label"
+          />
+        )}
         <Input placeholder="Source" allowClear onChange={(e) => setFilter("source", e.target.value || undefined)} />
         <InputNumber placeholder="Score min" min={0} max={100} value={filters.scoreMin} onChange={(v) => setFilter("scoreMin", v ?? undefined)} />
         <Button icon={<ReloadOutlined />} onClick={() => fetchLeads()}>Rafraîchir</Button>
