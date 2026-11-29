@@ -8,6 +8,7 @@ import { prisma, buildLeadWhereFromSegmentFilters, signEmailTrackToken, type Lea
 import { enqueue, type WorkerJobContext } from "@crm/queue";
 import { aiPersonalizeEmail } from "./ai";
 import { applyMergeVariables, type MergeLead } from "./mergeVars";
+import { progressLeadAfterEmailSend } from "./leadProgress";
 
 const ALGO = "aes-256-gcm";
 const IV_LEN = 12;
@@ -105,42 +106,19 @@ async function enqueueNext(type: string, payload: object, runAt: Date) {
   await enqueue(type, payload, { runAt, priority: 1 });
 }
 
-/** Nom standard de l'étape pipeline "premier contact" (cf. PIPELINE_STAGES seed). */
-const STAGE_NAME_CONTACTED = "Contacté";
-
 /**
- * Progression CRM à l'envoi d'un email de campagne (PL ↔ emailing).
- * Conservateur : on ne fait progresser que les leads encore "NOUVEAU"
- * (NOUVEAU → CONTACTE) et on ne les place dans le pipeline que s'ils n'y
- * sont pas déjà (pipelineStageId null). Un lead déjà avancé ou déjà
- * positionné manuellement n'est jamais déplacé en arrière.
+ * Progression CRM à l'envoi d'un email de campagne (PL ↔ emailing) : même règle que pour une
+ * séquence (`progressLeadAfterEmailSend`). Un lead « NOUVEAU » passe « CONTACTE » et sa carte
+ * rejoint la colonne « Contacté », y compris s'il avait été remis dans « Nouveau » à la main.
+ * Un lead déjà avancé n'est jamais déplacé en arrière.
  */
 async function progressLeadAfterSend(args: {
   lead: { id: string; status: string; pipelineStageId: string | null };
   campaignId: string;
   variant: string;
-  contactedStageId: string | null;
 }): Promise<void> {
-  const { lead, campaignId, variant, contactedStageId } = args;
-  const promote = lead.status === "NOUVEAU";
-  const assignStage = promote && lead.pipelineStageId == null && contactedStageId != null;
-
-  await prisma.lead.update({
-    where: { id: lead.id },
-    data: {
-      lastActionAt: new Date(),
-      ...(promote ? { status: "CONTACTE" as const } : {}),
-      ...(assignStage ? { pipelineStageId: contactedStageId } : {}),
-    },
-  });
-
-  if (assignStage && contactedStageId) {
-    await prisma.leadPipeline.upsert({
-      where: { leadId: lead.id },
-      create: { leadId: lead.id, stageId: contactedStageId, position: 0, enteredAt: new Date() },
-      update: { stageId: contactedStageId, enteredAt: new Date() },
-    });
-  }
+  const { lead, campaignId, variant } = args;
+  const { promoted, movedToPipeline } = await progressLeadAfterEmailSend(prisma, lead);
 
   await prisma.leadHistory.create({
     data: {
@@ -149,9 +127,9 @@ async function progressLeadAfterSend(args: {
       payload: {
         campaignId,
         variant,
-        statusChanged: promote,
-        ...(promote ? { fromStatus: "NOUVEAU", toStatus: "CONTACTE" } : {}),
-        movedToPipeline: assignStage,
+        statusChanged: promoted,
+        ...(promoted ? { fromStatus: "NOUVEAU", toStatus: "CONTACTE" } : {}),
+        movedToPipeline,
       } as object,
     },
   });
@@ -215,14 +193,6 @@ export async function runCampaignSend(ctx: WorkerJobContext): Promise<unknown> {
   const capCampaign = campaign.dailyLimit ?? smtpRow.dailyLimit;
   let remainingSmtp = Math.max(0, smtpRow.dailyLimit - smtpRow.sentToday);
   let effectiveCap = Math.min(remainingSmtp, capCampaign, capWarm);
-
-  // Étape pipeline "Contacté" résolue une seule fois (peut être absente si
-  // l'admin a renommé/supprimé l'étape standard → on ne place alors pas le lead).
-  const contactedStage = await prisma.pipelineStage.findFirst({
-    where: { name: STAGE_NAME_CONTACTED },
-    select: { id: true },
-  });
-  const contactedStageId = contactedStage?.id ?? null;
 
   let sent = 0;
   let failed = 0;
@@ -367,7 +337,6 @@ export async function runCampaignSend(ctx: WorkerJobContext): Promise<unknown> {
           lead: { id: lead.id, status: lead.status, pipelineStageId: lead.pipelineStageId },
           campaignId,
           variant,
-          contactedStageId,
         });
       } catch (e) {
         console.warn(

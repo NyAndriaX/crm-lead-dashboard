@@ -19,7 +19,7 @@ import { prisma, createAccountTransport } from "@crm/db";
 import type { WorkerJobContext } from "@crm/queue";
 import { aiPersonalizeEmail } from "./ai";
 import { applyMergeVariables, type MergeLead } from "./mergeVars";
-import { progressLeadAfterSequenceSend } from "./leadProgress";
+import { progressLeadAfterEmailSend } from "./leadProgress";
 
 const ALGO = "aes-256-gcm";
 const IV_LEN = 12;
@@ -230,7 +230,7 @@ async function sendStep(args: {
       },
     });
     // Premier contact : NOUVEAU → CONTACTE et carte dans « Contacté », comme pour une campagne.
-    const { promoted } = await progressLeadAfterSequenceSend(prisma, lead);
+    const { promoted } = await progressLeadAfterEmailSend(prisma, lead);
     await prisma.leadHistory.create({
       data: {
         leadId: lead.id,
