@@ -3,7 +3,7 @@
  * leads entre étapes (PL-03), métriques pipeline (PL-05).
  */
 import { prisma, stageForStatus, statusForStageName } from "@crm/db";
-import type { LeadStatus } from "@crm/db";
+import type { LeadStatus, Prisma } from "@crm/db";
 
 export type PipelineStageItem = {
   id: string;
@@ -27,9 +27,10 @@ function resolveEffectiveStageId(
 
 async function effectiveCountByStage(
   stages: { id: string; name: string }[],
+  scope: Prisma.LeadWhereInput = {},
 ): Promise<Map<string, number>> {
   const leads = await prisma.lead.findMany({
-    where: { deletedAt: null },
+    where: { deletedAt: null, ...scope },
     select: { status: true, pipelineStageId: true },
   });
   const countByStage = new Map<string, number>(stages.map((s) => [s.id, 0]));
@@ -44,12 +45,12 @@ async function effectiveCountByStage(
 
 // ── Stages CRUD ──────────────────────────────────────────────────────────────
 
-export async function listStages(): Promise<PipelineStageItem[]> {
+export async function listStages(scope: Prisma.LeadWhereInput = {}): Promise<PipelineStageItem[]> {
   const stages = await prisma.pipelineStage.findMany({
     orderBy: { order: "asc" },
   });
   // Compte par étape avec repli statut → étape (leads non supprimés).
-  const countByStage = await effectiveCountByStage(stages);
+  const countByStage = await effectiveCountByStage(stages, scope);
   return stages.map((s) => ({
     id: s.id,
     name: s.name,
@@ -208,15 +209,16 @@ export type PipelineMetrics = {
   winRate: number | null;
 };
 
-export async function pipelineMetrics(): Promise<PipelineMetrics> {
+export async function pipelineMetrics(scope: Prisma.LeadWhereInput = {}): Promise<PipelineMetrics> {
   const stages = await prisma.pipelineStage.findMany({ orderBy: { order: "asc" } });
 
   // Count par stage avec repli statut → étape (leads non supprimés).
-  const countByStage = await effectiveCountByStage(stages);
+  const countByStage = await effectiveCountByStage(stages, scope);
 
   // Durée moyenne dans chaque étape : moyenne de (now - LeadPipeline.enteredAt) pour les leads
   // actuellement présents dans cette étape (vue "santé du pipeline").
   const pipes = await prisma.leadPipeline.findMany({
+    where: Object.keys(scope).length ? { lead: scope } : undefined,
     select: { stageId: true, enteredAt: true },
   });
   const now = Date.now();

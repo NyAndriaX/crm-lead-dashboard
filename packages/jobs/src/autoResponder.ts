@@ -212,10 +212,19 @@ export async function maybeAutoRespond(args: {
 
     // En mode draft : notifier pour validation humaine.
     if (m === "draft") {
+      // Destinataires : les administrateurs et managers, plus le commercial assigné au lead (et lui seul :
+      // un commercial ne voit que ses propres leads).
       const admins = await prisma.user.findMany({
-        where: { role: { in: ["ADMIN", "MANAGER", "COMMERCIAL"] }, isActive: true },
+        where: {
+          isActive: true,
+          OR: [
+            { role: { in: ["ADMIN", "MANAGER"] } },
+            ...(lead.assignedToId ? [{ id: lead.assignedToId }] : []),
+          ],
+        },
         select: { id: true },
-        take: 5,
+        orderBy: { createdAt: "asc" },
+        take: 10,
       });
       for (const a of admins) {
         await prisma.notification.create({

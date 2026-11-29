@@ -8,6 +8,7 @@
  * providers à exécuter. LinkedIn (E-04) : liens publiés sur le site de l'entreprise
  * « vérifiés », URL déduites du nom « suggestion non vérifiée ».
  */
+import { usePermissions } from "@/components/PermissionsProvider";
 import { useState } from "react";
 import {
   Card, Button, Space, Tag, Typography, Descriptions, List, Select, message,
@@ -97,6 +98,8 @@ export function LeadEnrichmentCard({
   contacts?: { linkedinProfiles?: string[] } | null;
   onEnriched: () => void;
 }) {
+  // Lancer un enrichissement modifie le lead : leads:write (pas le Lecteur).
+  const canEnrich = usePermissions().can("leads:write");
   const data = (enrichment ?? {}) as EnrichmentData;
   // Profils de personnes publiés sur le site : contactsEnc, ou ancien format (socials.linkedin = /in/…).
   const legacyProfile = data.siteContacts?.socials?.linkedin;
@@ -142,6 +145,8 @@ export function LeadEnrichmentCard({
       }
     >
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
+        {canEnrich && (
+        <>
         <Select<Provider[]>
           mode="multiple"
           size="small"
@@ -164,6 +169,8 @@ export function LeadEnrichmentCard({
         >
           {hasData ? "Ré-enrichir" : "Enrichir maintenant"}
         </Button>
+        </>
+        )}
 
         {!hasData ? (
           <Empty

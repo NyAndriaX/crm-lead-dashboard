@@ -111,7 +111,7 @@ function mapItem(row: {
   };
 }
 
-export async function listInbox(filter: InboxFilter): Promise<{
+export async function listInbox(filter: InboxFilter, scope: Prisma.InboxMessageWhereInput = {}): Promise<{
   data: InboxItem[];
   total: number;
   page: number;
@@ -120,7 +120,7 @@ export async function listInbox(filter: InboxFilter): Promise<{
   const page = Math.max(1, filter.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 25));
 
-  const where: Prisma.InboxMessageWhereInput = {};
+  const where: Prisma.InboxMessageWhereInput = { AND: [scope] };
   where.direction = filter.direction ?? "inbound";
 
   if (filter.leadId) {

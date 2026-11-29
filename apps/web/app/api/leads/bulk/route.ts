@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import { handler, json, parseBody, requirePermission, ApiError } from "@/lib/api";
+import { filterVisibleLeadIds } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import {
   bulkSoftDelete, bulkRestore, bulkAssign, bulkSetStatus,
@@ -58,6 +59,7 @@ export const POST = handler(async (req) => {
   let perm: Parameters<typeof requirePermission>[0];
   switch (input.action) {
     case "delete":
+    case "restore":
       perm = "leads:delete";
       break;
     case "assign":
@@ -70,6 +72,9 @@ export const POST = handler(async (req) => {
       perm = "leads:write";
   }
   const session = await requirePermission(perm);
+  // Un Commercial n'agit que sur ses propres leads.
+  input.ids = await filterVisibleLeadIds(session, input.ids);
+  if (input.ids.length === 0) throw new ApiError(404, "Aucun lead accessible dans la sélection", "not_found");
 
   let result;
   switch (input.action) {

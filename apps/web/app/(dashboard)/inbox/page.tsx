@@ -4,6 +4,7 @@
  * Page /inbox — boîte de réception des réponses prospects (R-01 → R-04).
  * Deux panneaux : liste triée par Claude (catégories) + lecture du fil et réponse.
  */
+import { usePermissions } from "@/components/PermissionsProvider";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -82,6 +83,8 @@ export default function InboxPage() {
 function Inbox() {
   const isMobile = useIsMobile();
   const router = useRouter();
+  const { can, role } = usePermissions();
+  const canReply = can("inbox:reply");
   const urlParams = useSearchParams();
   const leadFilter = urlParams.get("leadId");
   const autoOpened = useRef<string | null>(null);
@@ -123,8 +126,8 @@ function Inbox() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    api.get<{ data: SmtpOption[] }>("/smtp-configs?active=true").then((r) => setSmtpOpts(r.data.data)).catch(() => {});
-  }, []);
+    if (canReply) api.get<{ data: SmtpOption[] }>("/smtp-configs?active=true").then((r) => setSmtpOpts(r.data.data)).catch(() => {});
+  }, [canReply]);
 
   // Arrivée depuis une fiche lead : on ouvre directement le message le plus récent de ce lead.
   useEffect(() => {
@@ -147,7 +150,8 @@ function Inbox() {
     try {
       const r = await api.get<{ data: ThreadItem }>(`/inbox/${item.id}`);
       setOpened(r.data.data);
-      if (!item.isRead) {
+      // Un Lecteur consulte sans marquer le message comme lu pour les autres.
+      if (!item.isRead && canReply) {
         await api.patch(`/inbox/${item.id}`, { isRead: true });
         setData((rows) => rows.map((x) => (x.id === item.id ? { ...x, isRead: true } : x)));
       }
@@ -302,6 +306,7 @@ function Inbox() {
         if (opened.leadId) void api.get<{ data: ThreadItem[] }>(`/leads/${opened.leadId}/thread`).then((t) => setThread(t.data.data)).catch(() => {});
       }}
       onRecategorize={() => void recategorize(opened)}
+      canReply={canReply}
       onToggleRead={() => void toggleRead(opened)}
       onBack={isMobile ? () => setOpened(null) : undefined}
     />
@@ -338,7 +343,8 @@ function Inbox() {
           onChange={(v) => { setView(v); setPage(1); }}
           options={[
             { value: "replies", label: "Réponses" },
-            { value: "unmatched", label: "Non rattachés" },
+            // Messages non rattachés : hors du périmètre d'un Commercial (toujours vide pour lui).
+            ...(role === "COMMERCIAL" ? [] : [{ value: "unmatched" as const, label: "Non rattachés" }]),
             { value: "auto", label: "Auto-replies" },
             { value: "all", label: "Tous" },
           ]}
@@ -403,6 +409,7 @@ function ReadingPane({
   onRecategorize,
   onToggleRead,
   onBack,
+  canReply,
 }: {
   opened: ThreadItem;
   thread: ThreadItem[];
@@ -415,6 +422,8 @@ function ReadingPane({
   onRecategorize: () => void;
   onToggleRead: () => void;
   onBack?: () => void;
+  /** Répondre, reclasser, envoyer un brouillon IA : inbox:reply (pas le Lecteur). */
+  canReply: boolean;
 }) {
   const cat = opened.category ? CATEGORIES[opened.category] : undefined;
   const name = leadName(opened);
@@ -438,14 +447,16 @@ function ReadingPane({
             </div>
           </div>
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-            {opened.direction === "inbound" && (
+            {canReply && opened.direction === "inbound" && (
               <Tooltip title="Faire re-classer ce message par l'IA">
                 <Button icon={<ThunderboltOutlined />} onClick={onRecategorize}>Reclasser</Button>
               </Tooltip>
             )}
-            <Tooltip title={opened.isRead ? "Marquer non lu" : "Marquer lu"}>
-              <Button icon={<CheckOutlined />} onClick={onToggleRead} />
-            </Tooltip>
+            {canReply && (
+              <Tooltip title={opened.isRead ? "Marquer non lu" : "Marquer lu"}>
+                <Button icon={<CheckOutlined />} onClick={onToggleRead} />
+              </Tooltip>
+            )}
           </div>
         </div>
 
@@ -477,7 +488,7 @@ function ReadingPane({
               return (
                 <div key={m.id} style={{ display: "flex", justifyContent: "flex-end" }}>
                   <div style={{ maxWidth: "82%", width: "100%" }}>
-                    <AiDraftCard draft={m} onDone={onThreadChange} />
+                    <AiDraftCard draft={m} onDone={onThreadChange} readOnly={!canReply} />
                   </div>
                 </div>
               );
@@ -511,6 +522,7 @@ function ReadingPane({
       </div>
 
       {/* Réponse */}
+      {canReply && (
       <div style={{ padding: "14px 22px 18px", borderTop: "1px solid var(--nb-border)", background: "var(--nb-control)" }}>
         <Form layout="vertical" form={form} disabled={opened.direction === "outbound"} requiredMark={false}>
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr)", gap: 10 }}>
@@ -529,6 +541,7 @@ function ReadingPane({
           </div>
         </Form>
       </div>
+      )}
     </div>
   );
 }

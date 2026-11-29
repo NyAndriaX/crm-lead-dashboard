@@ -1,6 +1,8 @@
 "use client";
 
 /** « À traiter maintenant » : chaque carte mène directement à la vue filtrée où agir. */
+import { usePermissions } from "@/components/PermissionsProvider";
+import type { Permission } from "@/lib/rbac";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Skeleton } from "antd";
@@ -12,19 +14,20 @@ import { api } from "@/lib/client";
 import { palette, alpha } from "@/lib/theme";
 
 type Actions = { hotReplies: number; toValidate: number; hotIdle: number; unassignedHot: number; sendsToday: number; drafts: number; paused: number };
-type Card = { key: keyof Actions; icon: ReactNode; color: string; title: (n: number) => string; hint: string; href: string; urgent?: boolean };
+type Card = { key: keyof Actions; icon: ReactNode; color: string; title: (n: number) => string; hint: string; href: string; urgent?: boolean; perm: Permission };
 
 const CARDS: Card[] = [
-  { key: "hotReplies", icon: <MessageOutlined />, color: palette.green, urgent: true, title: (n) => `${n} réponse${n > 1 ? "s" : ""} intéressée${n > 1 ? "s" : ""} à traiter`, hint: "Classées « intéressé » ou « rappel » par Claude, non lues", href: "/inbox?category=interesse" },
-  { key: "toValidate", icon: <RadarChartOutlined />, color: palette.cyan, urgent: true, title: (n) => `${n} établissement${n > 1 ? "s" : ""} trouvé${n > 1 ? "s" : ""} à valider`, hint: "Résultats de prospection IA en attente", href: "/scraping" },
-  { key: "hotIdle", icon: <FireOutlined />, color: palette.amber, title: (n) => `${n} lead${n > 1 ? "s" : ""} chaud${n > 1 ? "s" : ""} sans suivi depuis 7 jours`, hint: "Score ≥ 70, encore en prospection", href: "/leads?scoreMin=70" },
-  { key: "unassignedHot", icon: <UserAddOutlined />, color: palette.pink, title: (n) => `${n} lead${n > 1 ? "s" : ""} chaud${n > 1 ? "s" : ""} sans commercial`, hint: "À répartir dans l'équipe", href: "/leads?scoreMin=70" },
-  { key: "sendsToday", icon: <RetweetOutlined />, color: palette.violet, title: (n) => `${n} relance${n > 1 ? "s" : ""} part${n > 1 ? "ent" : ""} aujourd'hui`, hint: "Séquences actives, envoi automatique", href: "/sequences" },
-  { key: "drafts", icon: <MailOutlined />, color: palette.blue, title: (n) => `${n} campagne${n > 1 ? "s" : ""} en brouillon`, hint: "Prête(s) à être vérifiée(s) et lancée(s)", href: "/campaigns" },
-  { key: "paused", icon: <PauseCircleOutlined />, color: palette.amber, title: (n) => `${n} campagne${n > 1 ? "s" : ""} en pause`, hint: "À reprendre ou clôturer", href: "/campaigns" },
+  { key: "hotReplies", perm: "inbox:read", icon: <MessageOutlined />, color: palette.green, urgent: true, title: (n) => `${n} réponse${n > 1 ? "s" : ""} intéressée${n > 1 ? "s" : ""} à traiter`, hint: "Classées « intéressé » ou « rappel » par Claude, non lues", href: "/inbox?category=interesse" },
+  { key: "toValidate", perm: "import:run", icon: <RadarChartOutlined />, color: palette.cyan, urgent: true, title: (n) => `${n} établissement${n > 1 ? "s" : ""} trouvé${n > 1 ? "s" : ""} à valider`, hint: "Résultats de prospection IA en attente", href: "/scraping" },
+  { key: "hotIdle", perm: "leads:read", icon: <FireOutlined />, color: palette.amber, title: (n) => `${n} lead${n > 1 ? "s" : ""} chaud${n > 1 ? "s" : ""} sans suivi depuis 7 jours`, hint: "Score ≥ 70, encore en prospection", href: "/leads?scoreMin=70" },
+  { key: "unassignedHot", perm: "leads:assign", icon: <UserAddOutlined />, color: palette.pink, title: (n) => `${n} lead${n > 1 ? "s" : ""} chaud${n > 1 ? "s" : ""} sans commercial`, hint: "À répartir dans l'équipe", href: "/leads?scoreMin=70" },
+  { key: "sendsToday", perm: "sequences:manage", icon: <RetweetOutlined />, color: palette.violet, title: (n) => `${n} relance${n > 1 ? "s" : ""} part${n > 1 ? "ent" : ""} aujourd'hui`, hint: "Séquences actives, envoi automatique", href: "/sequences" },
+  { key: "drafts", perm: "campaigns:send", icon: <MailOutlined />, color: palette.blue, title: (n) => `${n} campagne${n > 1 ? "s" : ""} en brouillon`, hint: "Prête(s) à être vérifiée(s) et lancée(s)", href: "/campaigns" },
+  { key: "paused", perm: "campaigns:send", icon: <PauseCircleOutlined />, color: palette.amber, title: (n) => `${n} campagne${n > 1 ? "s" : ""} en pause`, hint: "À reprendre ou clôturer", href: "/campaigns" },
 ];
 
 export function ActionCenter() {
+  const { can } = usePermissions();
   const [data, setData] = useState<Actions | null>(null);
 
   useEffect(() => {
@@ -32,7 +35,8 @@ export function ActionCenter() {
   }, []);
 
   if (!data) return <div className="nb-glass" style={{ borderRadius: 20, padding: 22 }}><Skeleton active paragraph={{ rows: 2 }} /></div>;
-  const items = CARDS.filter((c) => data[c.key] > 0);
+  // Seules les actions que le rôle peut réellement mener sont proposées.
+  const items = CARDS.filter((c) => data[c.key] > 0 && can(c.perm));
 
   return (
     <div className="nb-glass" style={{ borderRadius: 20, padding: 22 }}>

@@ -1,4 +1,4 @@
-import { prisma } from "@crm/db";
+import { prisma, type Prisma } from "@crm/db";
 import { ApiError } from "../api";
 import type { CreateSegmentInput, UpdateSegmentInput } from "../schemas/campaign";
 import { buildWhere, toDTO } from "./leads";
@@ -48,13 +48,14 @@ export async function countSegmentLeads(filters: unknown): Promise<number> {
 }
 
 /** Aperçu d'audience : volume, destinataires joignables (email connu, hors blacklist) et échantillon. */
-export async function previewSegment(filters: Partial<LeadFilters>) {
+export async function previewSegment(filters: Partial<LeadFilters>, sampleScope: Prisma.LeadWhereInput = {}) {
   const where = buildWhere({ ...filters, includeDeleted: false });
   const [total, withEmail, byStatus, sample] = await Promise.all([
     prisma.lead.count({ where }),
     prisma.lead.findMany({ where: { ...where, emailHash: { not: null } }, select: { emailHash: true }, take: 50_000 }),
     prisma.lead.groupBy({ by: ["status"], where, _count: { _all: true } }),
-    prisma.lead.findMany({ where, orderBy: [{ score: "desc" }, { createdAt: "desc" }], take: 8 }),
+    // Échantillon nominatif (email compris) : limité au périmètre de l'utilisateur ; les volumes restent globaux.
+    prisma.lead.findMany({ where: { AND: [where, sampleScope] }, orderBy: [{ score: "desc" }, { createdAt: "desc" }], take: 8 }),
   ]);
   const hashes = withEmail.map((l) => l.emailHash).filter((h): h is string => !!h);
   let blacklisted = 0;

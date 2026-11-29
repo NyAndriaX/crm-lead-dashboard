@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import { handler, json, parseBody, requirePermission, ApiError } from "@/lib/api";
+import { assertLeadVisible } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import { moveLeadToStage } from "@/lib/services/pipeline";
 
@@ -27,6 +28,7 @@ export const POST = handler<Ctx>(async (req, { params }) => {
   const session = await requirePermission("pipeline:manage");
   const { id: rawId } = await params;
   const leadId = z.string().min(1).parse(rawId);
+  await assertLeadVisible(session, leadId);
   const input = await parseBody(req, schema);
 
   try {

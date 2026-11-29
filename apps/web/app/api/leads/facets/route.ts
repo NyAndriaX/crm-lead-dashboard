@@ -1,5 +1,6 @@
 import { prisma, asStringArray } from "@crm/db";
 import { handler, json, requirePermission } from "@/lib/api";
+import { leadScope } from "@/lib/leadScope";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +16,8 @@ function top(entries: Iterable<[string, number]>, limit = 60): Facet[] {
 
 // GET /api/leads/facets — valeurs existantes (et volumes) pour construire des filtres sans saisie libre.
 export const GET = handler(async () => {
-  await requirePermission("leads:read");
-  const where = { deletedAt: null };
+  const s = await requirePermission("leads:read");
+  const where = { deletedAt: null, ...leadScope(s) };
   const [sectors, cities, sources, countries, tagRows] = await Promise.all([
     prisma.lead.groupBy({ by: ["sector"], where, _count: { _all: true } }),
     prisma.lead.groupBy({ by: ["city"], where, _count: { _all: true } }),

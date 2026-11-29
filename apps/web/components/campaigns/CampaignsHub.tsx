@@ -5,6 +5,7 @@
  * Campagnes (liste filtrable et paginée), Segments (audiences), Performance (entonnoir, classement).
  * Aucun formulaire en modale : création / édition / détail ont leurs propres pages.
  */
+import { usePermissions } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -103,6 +104,9 @@ function CampaignListRow({ row, target, actions }: { row: Row; target: number; a
 
 export function CampaignsHub() {
   const router = useRouter();
+  const { can } = usePermissions();
+  const canWrite = can("campaigns:write");
+  const canSend = can("campaigns:send");
   const pathname = usePathname();
   const params = useSearchParams();
   const tab = (params.get("tab") as Tab) || "campaigns";
@@ -221,18 +225,20 @@ export function CampaignsHub() {
     const editable = ["DRAFT", "SCHEDULED", "PAUSED"].includes(r.status);
     return (
       <>
-        {r.status === "DRAFT" && <Tooltip title="Lancer"><Button type="primary" shape="circle" icon={<RocketOutlined />} onClick={() => void act(r.id, "schedule", "Campagne lancée")} /></Tooltip>}
-        {r.status === "PAUSED" && <Tooltip title="Reprendre"><Button type="primary" shape="circle" icon={<RocketOutlined />} onClick={() => void act(r.id, "resume", "Reprise demandée")} /></Tooltip>}
-        {(r.status === "SENDING" || r.status === "SCHEDULED") && <Tooltip title="Mettre en pause"><Button shape="circle" icon={<PauseCircleOutlined />} onClick={() => void act(r.id, "pause", "Campagne en pause")} /></Tooltip>}
+        {canSend && r.status === "DRAFT" && <Tooltip title="Lancer"><Button type="primary" shape="circle" icon={<RocketOutlined />} onClick={() => void act(r.id, "schedule", "Campagne lancée")} /></Tooltip>}
+        {canSend && r.status === "PAUSED" && <Tooltip title="Reprendre"><Button type="primary" shape="circle" icon={<RocketOutlined />} onClick={() => void act(r.id, "resume", "Reprise demandée")} /></Tooltip>}
+        {canSend && (r.status === "SENDING" || r.status === "SCHEDULED") && <Tooltip title="Mettre en pause"><Button shape="circle" icon={<PauseCircleOutlined />} onClick={() => void act(r.id, "pause", "Campagne en pause")} /></Tooltip>}
         <Dropdown
           trigger={["click"]}
           menu={{
             items: [
               { key: "open", icon: <EyeOutlined />, label: "Ouvrir", onClick: () => router.push(`/campaigns/${r.id}`) },
+              ...(canWrite ? [
               { key: "edit", icon: <EditOutlined />, label: "Modifier", disabled: !editable, onClick: () => router.push(`/campaigns/${r.id}/edit`) },
               { key: "duplicate", icon: <CopyOutlined />, label: "Dupliquer", onClick: () => router.push(`/campaigns/new?from=${r.id}`) },
-              { type: "divider" },
+              { type: "divider" as const },
               { key: "delete", icon: <DeleteOutlined />, label: "Supprimer", danger: true, disabled: !["DRAFT", "CANCELLED", "DONE"].includes(r.status), onClick: () => confirmDelete(r) },
+              ] : []),
             ],
           }}
         >
@@ -254,12 +260,12 @@ export function CampaignsHub() {
         highlight="emailing"
         subtitle="Ciblez un segment, choisissez un message, lancez — l'IA réécrit chaque email pour son destinataire."
         badges={<AIBadge>Personnalisation IA</AIBadge>}
-        extra={
+        extra={canWrite ? (
           <>
             <Link href="/campaigns/segments/new"><Button icon={<TeamOutlined />}>Nouveau segment</Button></Link>
             <Link href="/campaigns/new"><Button type="primary" icon={<PlusOutlined />}>Nouvelle campagne</Button></Link>
           </>
-        }
+        ) : undefined}
       />
 
       <Row gutter={[16, 16]} className="nb-stagger">
@@ -349,7 +355,7 @@ export function CampaignsHub() {
               <EmptyState
                 title={campaigns.length ? "Aucune campagne ne correspond" : "Aucune campagne"}
                 description={campaigns.length ? "Modifiez les filtres ou la recherche." : "Choisissez un segment, un message, et l'IA personnalise chaque email."}
-                action={<Link href="/campaigns/new"><Button type="primary" icon={<PlusOutlined />}>Nouvelle campagne</Button></Link>}
+                action={canWrite ? <Link href="/campaigns/new"><Button type="primary" icon={<PlusOutlined />}>Nouvelle campagne</Button></Link> : undefined}
               />
             </Panel>
           ) : view === "list" ? (
@@ -373,10 +379,10 @@ export function CampaignsHub() {
                     canDelete={["DRAFT", "CANCELLED", "DONE"].includes(r.status)}
                     onOpen={() => router.push(`/campaigns/${r.id}`)}
                     onStats={() => router.push(`/campaigns/${r.id}`)}
-                    onEdit={() => router.push(`/campaigns/${r.id}/edit`)}
-                    onLaunch={r.status === "DRAFT" || r.status === "PAUSED" ? () => void act(r.id, r.status === "PAUSED" ? "resume" : "schedule", "C'est parti") : undefined}
-                    onPause={r.status === "SCHEDULED" || r.status === "SENDING" ? () => void act(r.id, "pause", "Campagne en pause") : undefined}
-                    onDelete={() => confirmDelete(r)}
+                    onEdit={canWrite ? () => router.push(`/campaigns/${r.id}/edit`) : undefined}
+                    onLaunch={!canSend ? undefined : r.status === "DRAFT" || r.status === "PAUSED" ? () => void act(r.id, r.status === "PAUSED" ? "resume" : "schedule", "C'est parti") : undefined}
+                    onPause={!canSend ? undefined : r.status === "SCHEDULED" || r.status === "SENDING" ? () => void act(r.id, "pause", "Campagne en pause") : undefined}
+                    onDelete={canWrite ? () => confirmDelete(r) : undefined}
                   />
                 </Col>
               ))}
@@ -403,6 +409,7 @@ export function CampaignsHub() {
             <Panel><Skeleton active /></Panel>
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(270px, 1fr))", gap: 14 }} className="nb-stagger">
+              {canWrite && (
               <Link
                 href="/campaigns/segments/new"
                 className="nb-lift"
@@ -412,11 +419,12 @@ export function CampaignsHub() {
                 Nouveau segment
                 <span style={{ fontSize: 12, fontWeight: 400, color: "var(--nb-text-3)" }}>avec aperçu de l&apos;audience en direct</span>
               </Link>
+              )}
               {filteredSegments.map((s) => {
                 const crit = describeFilters(s.filters);
                 const pct = s.leadCount ? Math.round(((s.reachable ?? 0) / s.leadCount) * 100) : 0;
                 return (
-                  <div key={s.id} className="nb-glass nb-lift" onClick={() => router.push(`/campaigns/segments/${s.id}`)} style={{ borderRadius: 20, padding: 18, cursor: "pointer", display: "flex", flexDirection: "column", gap: 12, position: "relative", overflow: "hidden" }}>
+                  <div key={s.id} className="nb-glass nb-lift" onClick={canWrite ? () => router.push(`/campaigns/segments/${s.id}`) : undefined} style={{ borderRadius: 20, padding: 18, cursor: canWrite ? "pointer" : "default", display: "flex", flexDirection: "column", gap: 12, position: "relative", overflow: "hidden" }}>
                     <div aria-hidden style={{ position: "absolute", top: -60, right: -60, width: 150, height: 150, borderRadius: "50%", background: `radial-gradient(circle, ${alpha(palette.cyan, "22")}, transparent 70%)` }} />
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
                       <div style={{ minWidth: 0 }}>
@@ -434,10 +442,10 @@ export function CampaignsHub() {
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 5, flex: 1, alignContent: "flex-start" }}>
                       {crit.length === 0 ? <Chip size="sm" color="#94a0bd">Tous les leads</Chip> : crit.map((c) => <Chip key={c} size="sm" color={palette.violet}>{c}</Chip>)}
                     </div>
-                    <div style={{ display: "flex", gap: 8 }} onClick={(e) => e.stopPropagation()}>
+                    {canWrite && <div style={{ display: "flex", gap: 8 }} onClick={(e) => e.stopPropagation()}>
                       <Link href={`/campaigns/segments/${s.id}`} style={{ flex: 1 }}><Button block icon={<EditOutlined />}>Critères</Button></Link>
                       <Link href={`/campaigns/new?segment=${s.id}`} style={{ flex: 1 }}><Button block type="primary" icon={<RocketOutlined />} disabled={!s.reachable}>Campagne</Button></Link>
-                    </div>
+                    </div>}
                   </div>
                 );
               })}

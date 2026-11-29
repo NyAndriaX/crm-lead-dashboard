@@ -36,7 +36,7 @@ export function textToHtml(text: string): string {
     .join("");
 }
 
-export function AiDraftCard({ draft, onDone }: { draft: AiDraft; onDone: () => void }) {
+export function AiDraftCard({ draft, onDone, readOnly = false }: { draft: AiDraft; onDone: () => void; readOnly?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(draft.subject ?? "");
   const [text, setText] = useState(() => htmlToText(draft.bodyHtml ?? draft.bodyText ?? ""));
@@ -93,6 +93,7 @@ export function AiDraftCard({ draft, onDone }: { draft: AiDraft; onDone: () => v
           )}
         </>
       )}
+      {!readOnly && (
       <Space wrap style={{ marginTop: 10 }}>
         <Button type="primary" icon={<SendOutlined />} loading={busy === "send"} disabled={busy !== null || (editing && !text.trim())} onClick={() => void send()}>
           Envoyer
@@ -104,6 +105,7 @@ export function AiDraftCard({ draft, onDone }: { draft: AiDraft; onDone: () => v
           <Button danger icon={<DeleteOutlined />} loading={busy === "delete"} disabled={busy !== null}>Supprimer</Button>
         </Popconfirm>
       </Space>
+      )}
     </div>
   );
 }

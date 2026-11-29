@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { handler, json, noContent, parseBody, parseQuery, requirePermission } from "@/lib/api";
+import { handler, json, noContent, parseBody, parseQuery, requireRole } from "@/lib/api";
 import { audit, clientIp } from "@/lib/audit";
 import { deleteStage, updateStage } from "@/lib/services/pipeline";
 
@@ -17,7 +17,7 @@ const deleteQuerySchema = z.object({
 });
 
 export const PUT = handler<Ctx>(async (req, { params }) => {
-  const session = await requirePermission("pipeline:manage");
+  const session = await requireRole("ADMIN", "MANAGER");
   const { id: rawId } = await params;
   const id = z.string().min(1).parse(rawId);
   const input = await parseBody(req, updateSchema);
@@ -34,7 +34,7 @@ export const PUT = handler<Ctx>(async (req, { params }) => {
 });
 
 export const DELETE = handler<Ctx>(async (req, { params }) => {
-  const session = await requirePermission("pipeline:manage");
+  const session = await requireRole("ADMIN", "MANAGER");
   const { id: rawId } = await params;
   const id = z.string().min(1).parse(rawId);
   const { reassignTo } = parseQuery(req, deleteQuerySchema);

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePermissions } from "@/components/PermissionsProvider";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Row, Col, Card, Typography, Space, Tag, Table, Alert, Button, Skeleton, Progress } from "antd";
@@ -63,6 +64,7 @@ function CardTitle({ icon, children }: { icon: React.ReactNode; children: React.
 }
 
 export default function DashboardPage() {
+  const { can, ownLeadsOnly } = usePermissions();
   const [stats, setStats] = useState<DashStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -175,11 +177,18 @@ export default function DashboardPage() {
               )}
             </div>
             <Space wrap style={{ marginTop: 22 }}>
-              <Link href="/scraping">
-                <Button type="primary" size="large" icon={<RadarChartOutlined />}>Lancer une prospection IA</Button>
-              </Link>
-              <Link href="/import"><Button size="large" icon={<UploadOutlined />}>Importer</Button></Link>
-              <Link href="/leads"><Button size="large" type="text" icon={<ArrowRightOutlined />} iconPosition="end">Voir les leads</Button></Link>
+              {can("import:run") && (
+                <>
+                  <Link href="/scraping">
+                    <Button type="primary" size="large" icon={<RadarChartOutlined />}>Lancer une prospection IA</Button>
+                  </Link>
+                  <Link href="/import"><Button size="large" icon={<UploadOutlined />}>Importer</Button></Link>
+                </>
+              )}
+              {!can("import:run") && can("pipeline:manage") && (
+                <Link href="/pipeline"><Button type="primary" size="large">Ouvrir mon pipeline</Button></Link>
+              )}
+              <Link href="/leads"><Button size="large" type="text" icon={<ArrowRightOutlined />} iconPosition="end">{ownLeadsOnly ? "Voir mes leads" : "Voir les leads"}</Button></Link>
             </Space>
           </div>
           {!isMobile && (

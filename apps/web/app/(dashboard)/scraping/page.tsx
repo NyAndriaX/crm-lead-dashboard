@@ -4,6 +4,7 @@
  * Page /scraping — Prospection IA (S-01 → S-10).
  * Centre de commande (robot, radar, étapes), missions, assistant IA, validation des résultats.
  */
+import { RequirePermission } from "@/components/PermissionsProvider";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Col, Empty, Modal, Row, Skeleton, message } from "antd";
@@ -250,10 +251,18 @@ function ScrapingPageInner() {
   );
 }
 
-export default function ScrapingPage() {
+function ScrapingPageContent() {
   return (
     <Suspense fallback={null}>
       <ScrapingPageInner />
     </Suspense>
+  );
+}
+
+export default function ScrapingPage() {
+  return (
+    <RequirePermission perm="import:run">
+      <ScrapingPageContent />
+    </RequirePermission>
   );
 }

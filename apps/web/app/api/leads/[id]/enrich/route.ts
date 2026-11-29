@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { handler, json, parseBody, requirePermission, ApiError } from "@/lib/api";
+import { assertLeadVisible } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import { enrichLeadById, ALL_PROVIDERS, type EnrichProvider } from "@/lib/services/enrichment";
 
@@ -27,6 +28,7 @@ export const POST = handler<Ctx>(async (req, { params }) => {
   const session = await requirePermission("leads:write");
   const { id: rawId } = await params;
   const id = z.string().min(1).parse(rawId);
+  await assertLeadVisible(session, id);
 
   let providers: EnrichProvider[] = ALL_PROVIDERS;
   try {

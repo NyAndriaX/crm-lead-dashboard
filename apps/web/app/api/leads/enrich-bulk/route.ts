@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { loadScoringWeights, prisma } from "@crm/db";
 import { handler, json, parseBody, requirePermission } from "@/lib/api";
+import { filterVisibleLeadIds } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import { enrichLeadById } from "@/lib/services/enrichment";
 
@@ -31,6 +32,7 @@ const bodySchema = z.object({
 export const POST = handler(async (req) => {
   const session = await requirePermission("leads:write");
   const input = await parseBody(req, bodySchema);
+  input.ids = await filterVisibleLeadIds(session, input.ids);
 
   const results: { leadId: string; ok: boolean; ran?: string[]; score?: { before: number; after: number | null }; error?: string }[] = [];
   let succeeded = 0;

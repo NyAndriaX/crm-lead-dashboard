@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { handler, json, parseBody, requirePermission } from "@/lib/api";
+import { handler, json, parseBody, requireRole } from "@/lib/api";
 import { audit, clientIp } from "@/lib/audit";
 import { reorderStages } from "@/lib/services/pipeline";
 
@@ -11,7 +11,7 @@ const schema = z.object({
 
 /** PUT /api/pipeline-stages/reorder — réordonne les étapes (drag-drop des colonnes). */
 export const PUT = handler(async (req) => {
-  const session = await requirePermission("pipeline:manage");
+  const session = await requireRole("ADMIN", "MANAGER");
   const input = await parseBody(req, schema);
   await reorderStages(input.orderedIds);
   await audit({

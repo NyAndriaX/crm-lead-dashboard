@@ -4,6 +4,7 @@
  * Fil d'activité unifié d'un lead : historique CRM, événements email (campagnes / relances)
  * et messages échangés, triés du plus récent au plus ancien, avec des libellés lisibles.
  */
+import { usePermissions } from "@/components/PermissionsProvider";
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Segmented } from "antd";
@@ -113,6 +114,9 @@ export function LeadActivity({
   history, thread, events, userName,
   onThreadChange,
 }: { history: HistoryEntry[]; thread: ThreadMessage[]; events: EngagementEvent[]; userName: (id: string) => string; onThreadChange?: () => void }) {
+  const { can } = usePermissions();
+  const canReply = can("inbox:reply");
+  const canSeeSequences = can("sequences:manage");
   const [filter, setFilter] = useState<"all" | "email" | "message" | "crm">("all");
 
   const items = useMemo<Item[]>(() => {
@@ -120,7 +124,7 @@ export function LeadActivity({
     for (const h of history) out.push({ id: `h-${h.id}`, at: h.createdAt, kind: "crm", ...describeHistory(h, userName) });
     for (const e of events) {
       const ev = EVENT[e.type] ?? { label: e.type, color: "#94a0bd", icon: <MailOutlined /> };
-      const via = e.campaign ? <Link href={`/campaigns/${e.campaign.id}`}>{e.campaign.name}</Link> : e.sequence ? <Link href={`/sequences/${e.sequence.id}`}>{e.sequence.name}</Link> : null;
+      const via = e.campaign ? <Link href={`/campaigns/${e.campaign.id}`}>{e.campaign.name}</Link> : e.sequence ? (canSeeSequences ? <Link href={`/sequences/${e.sequence.id}`}>{e.sequence.name}</Link> : <span>{e.sequence.name}</span>) : null;
       out.push({
         id: `e-${e.id}`, at: e.occurredAt, kind: "email", icon: ev.icon, color: ev.color, title: ev.label,
         detail: <>{via}{e.url ? <> · <span style={{ wordBreak: "break-all" }}>{e.url}</span></> : null}
@@ -132,7 +136,7 @@ export function LeadActivity({
         out.push({
           id: `m-${m.id}`, at: m.receivedAt, kind: "message", icon: <RobotOutlined />, color: palette.amber,
           title: <>Brouillon de réponse de l&apos;IA — <b>{m.subject ?? "(sans objet)"}</b></>,
-          body: <AiDraftCard draft={m} onDone={() => onThreadChange?.()} />,
+          body: <AiDraftCard draft={m} onDone={() => onThreadChange?.()} readOnly={!canReply} />,
           bare: true, // carte interactive : ni cadre ni hauteur limitée (boutons toujours visibles)
         });
         continue;
@@ -146,7 +150,7 @@ export function LeadActivity({
       });
     }
     return out.sort((a, b) => dayjs(b.at).valueOf() - dayjs(a.at).valueOf());
-  }, [history, thread, events, userName, onThreadChange]);
+  }, [history, thread, events, userName, onThreadChange, canReply, canSeeSequences]);
 
   const visible = filter === "all" ? items : items.filter((i) => i.kind === filter);
   const count = (k: Item["kind"]) => items.filter((i) => i.kind === k).length;

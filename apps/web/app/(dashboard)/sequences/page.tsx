@@ -1,6 +1,7 @@
 "use client";
 
 /** Relances : KPIs + séquences (recherche, filtre). Création, édition et suivi ont leurs propres pages. */
+import { RequirePermission } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,7 +24,7 @@ type SequenceDashboard = {
   bySequence: (SequenceStat & { id: string })[];
 };
 
-export default function SequencesPage() {
+function SequencesPageContent() {
   const router = useRouter();
   const [modal, modalHolder] = Modal.useModal();
   const [rows, setRows] = useState<SequenceRow[] | null>(null);
@@ -144,5 +145,13 @@ export default function SequencesPage() {
         </Row>
       )}
     </div>
+  );
+}
+
+export default function SequencesPage() {
+  return (
+    <RequirePermission perm="sequences:manage">
+      <SequencesPageContent />
+    </RequirePermission>
   );
 }

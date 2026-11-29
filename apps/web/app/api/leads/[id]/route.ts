@@ -1,4 +1,6 @@
 import { handler, json, noContent, parseBody, requirePermission } from "@/lib/api";
+import { can } from "@/lib/rbac";
+import { assertLeadVisible } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import { updateLeadSchema } from "@/lib/schemas/lead";
 import { getLead, softDeleteLead, updateLead } from "@/lib/services/leads";
@@ -9,8 +11,9 @@ type Ctx = { params: Promise<{ id: string }> };
 
 // GET /api/leads/:id — fiche lead (PII déchiffrée).
 export const GET = handler<Ctx>(async (_req, { params }) => {
-  await requirePermission("leads:read");
+  const s = await requirePermission("leads:read");
   const { id } = await params;
+  await assertLeadVisible(s, id);
   return json(await getLead(id));
 });
 
@@ -18,7 +21,9 @@ export const GET = handler<Ctx>(async (_req, { params }) => {
 export const PUT = handler<Ctx>(async (req, { params }) => {
   const s = await requirePermission("leads:write");
   const { id } = await params;
+  await assertLeadVisible(s, id);
   const input = await parseBody(req, updateLeadSchema);
+  if (!can(s.role, "leads:assign")) delete input.assignedToId;
   const lead = await updateLead(id, input, s.sub);
   await audit({ userId: s.sub, action: "lead.update", entityType: "lead", entityId: id, ip: clientIp(req), diff: input });
   return json(lead);

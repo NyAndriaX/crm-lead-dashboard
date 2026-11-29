@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@crm/db";
 import { handler, json, requirePermission } from "@/lib/api";
+import { assertLeadVisible } from "@/lib/leadScope";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,10 @@ function bounceReason(meta: unknown): string | null {
 
 // GET /api/leads/:id/engagement — événements email (campagnes + séquences) et parcours de relance du lead.
 export const GET = handler<Ctx>(async (_req, { params }) => {
-  await requirePermission("leads:read");
+  const s = await requirePermission("leads:read");
   const { id: rawId } = await params;
   const id = z.string().min(1).parse(rawId);
+  await assertLeadVisible(s, id);
   const [events, sequences] = await Promise.all([
     prisma.emailEvent.findMany({
       where: { leadId: id },

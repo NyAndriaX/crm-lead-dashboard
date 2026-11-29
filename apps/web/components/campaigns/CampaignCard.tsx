@@ -85,10 +85,10 @@ export function CampaignCard({
   canDelete: boolean;
   onOpen: () => void;
   onStats: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onLaunch?: () => void;
   onPause?: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const st = campaignOutcome(status, stats);
   const sending = status === "SENDING";
@@ -126,9 +126,9 @@ export function CampaignCard({
             menu={{
               items: [
                 { key: "stats", icon: <BarChartOutlined />, label: "Statistiques détaillées", onClick: onStats },
-                { key: "edit", icon: <EditOutlined />, label: "Modifier", disabled: !canEdit, onClick: onEdit },
-                { type: "divider" },
-                { key: "delete", icon: <DeleteOutlined />, label: "Supprimer", danger: true, disabled: !canDelete, onClick: onDelete },
+                // Modifier / Supprimer absents en lecture seule (rôle sans campaigns:write).
+                ...(onEdit ? [{ key: "edit", icon: <EditOutlined />, label: "Modifier", disabled: !canEdit, onClick: onEdit }] : []),
+                ...(onDelete ? [{ type: "divider" as const }, { key: "delete", icon: <DeleteOutlined />, label: "Supprimer", danger: true, disabled: !canDelete, onClick: onDelete }] : []),
               ],
             }}
           >

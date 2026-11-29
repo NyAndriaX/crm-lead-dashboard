@@ -48,9 +48,10 @@ const createSchema = z.object({
 });
 
 export const GET = handler(async () => {
+  // Missions (configuration, journaux) : réservées à qui peut lancer une prospection (import:run).
   const s = await requireSession();
-  if (!can(s.role, "import:run") && !can(s.role, "leads:read")) {
-    throw new ApiError(403, "Permission manquante", "forbidden");
+  if (!can(s.role, "import:run")) {
+    throw new ApiError(403, "Permission manquante : import:run", "forbidden");
   }
   return json({ data: await listMissions() });
 });

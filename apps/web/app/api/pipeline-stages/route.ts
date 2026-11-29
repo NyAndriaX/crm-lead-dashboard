@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { handler, jsonCached, created, parseBody, requirePermission, requireSession, ApiError } from "@/lib/api";
+import { handler, created, parseBody, requireSession, ApiError, requireRole, json } from "@/lib/api";
+import { leadScope } from "@/lib/leadScope";
 import { can } from "@/lib/rbac";
 import { audit, clientIp } from "@/lib/audit";
 import { createStage, listStages } from "@/lib/services/pipeline";
@@ -17,13 +18,14 @@ export const GET = handler(async () => {
   if (!can(s.role, "pipeline:manage") && !can(s.role, "leads:read")) {
     throw new ApiError(403, "Permission manquante", "forbidden");
   }
-  const data = await listStages();
-  // P-01 : cache 30s + SWR 5min. Les étapes changent rarement.
-  return jsonCached({ data }, { maxAge: 30, swr: 300 });
+  const data = await listStages(leadScope(s));
+  // Les compteurs dépendent du périmètre de l'utilisateur : pas de cache (un changement de compte
+  // dans le même navigateur afficherait sinon les compteurs du compte précédent).
+  return json({ data });
 });
 
 export const POST = handler(async (req) => {
-  const session = await requirePermission("pipeline:manage");
+  const session = await requireRole("ADMIN", "MANAGER");
   const input = await parseBody(req, createSchema);
   const stage = await createStage(input);
   await audit({

@@ -9,6 +9,7 @@
  *  3. Aperçu + confirmation
  *  4. Traitement en cours + résultat (rapport détaillé des lignes rejetées ou nettoyées)
  */
+import { RequirePermission } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Steps, Upload, Button, Typography, Table, Select, Space, Card, Alert, Progress,
@@ -69,7 +70,7 @@ interface TagRef { id: string; name: string }
 type Mapping = Partial<Record<ImportableField, string>>;
 type AssignMode = "none" | "single" | "roundRobin";
 
-export default function ImportPage() {
+function ImportPageContent() {
   const [step, setStep] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [uploadResult, setUploadResult] = useState<UploadResult | null>(null);
@@ -698,5 +699,13 @@ export default function ImportPage() {
         </Space>
       </Card>
     </Space>
+  );
+}
+
+export default function ImportPage() {
+  return (
+    <RequirePermission perm="import:run">
+      <ImportPageContent />
+    </RequirePermission>
   );
 }

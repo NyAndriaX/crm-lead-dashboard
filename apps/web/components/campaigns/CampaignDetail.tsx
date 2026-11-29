@@ -1,6 +1,7 @@
 "use client";
 
 /** Page d'une campagne : progression, performance, activité, configuration et aperçu du message. */
+import { usePermissions } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -95,6 +96,9 @@ function ActivityChart({ daily }: { daily: Activity["daily"] }) {
 
 export function CampaignDetail({ campaignId }: { campaignId: string }) {
   const router = useRouter();
+  const { can } = usePermissions();
+  const canWrite = can("campaigns:write");
+  const canSend = can("campaigns:send");
   const [modal, modalHolder] = Modal.useModal();
   const [campaign, setCampaign] = useState<(CampaignRow & { template: CampaignRow["template"] & { bodyHtml?: string } }) | null>(null);
   const [stats, setStats] = useState<(CampaignStats & { ab?: CampaignAb | null; failureReasons?: string[] }) | null>(null);
@@ -223,10 +227,10 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
           <div className="nb-display" style={{ fontSize: 26, fontWeight: 700, color: "var(--nb-text-strong)", lineHeight: 1.2 }}>{campaign.name}</div>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          {editable && <Link href={`/campaigns/${campaignId}/edit`}><Button icon={<EditOutlined />}>Modifier</Button></Link>}
-          {!primary && <Button icon={<CopyOutlined />} onClick={() => router.push(`/campaigns/new?from=${campaignId}`)}>Dupliquer</Button>}
-          {primary && <Button type={campaign.status === "SENDING" || campaign.status === "SCHEDULED" ? "default" : "primary"} icon={primary.icon} onClick={() => void primary.run()}>{primary.label}</Button>}
-          <Dropdown
+          {canWrite && editable && <Link href={`/campaigns/${campaignId}/edit`}><Button icon={<EditOutlined />}>Modifier</Button></Link>}
+          {canWrite && !(canSend && primary) && <Button icon={<CopyOutlined />} onClick={() => router.push(`/campaigns/new?from=${campaignId}`)}>Dupliquer</Button>}
+          {canSend && primary && <Button type={campaign.status === "SENDING" || campaign.status === "SCHEDULED" ? "default" : "primary"} icon={primary.icon} onClick={() => void primary.run()}>{primary.label}</Button>}
+          {canWrite && <Dropdown
             trigger={["click"]}
             menu={{
               items: [
@@ -237,7 +241,7 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
             }}
           >
             <Button icon={<EllipsisOutlined />} aria-label="Plus d'actions" />
-          </Dropdown>
+          </Dropdown>}
         </div>
       </div>
 
@@ -262,9 +266,11 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
                 Corrigez le compte d&apos;envoi (Configuration › Emailing) ou choisissez-en un autre, puis renvoyez :
                 seuls les destinataires en échec recevront l&apos;email, jamais ceux qui l&apos;ont déjà reçu.
               </div>
+              {canSend && (
               <Button type="primary" icon={<ReloadOutlined />} onClick={() => void openRetry()}>
                 Renvoyer aux destinataires en échec
               </Button>
+              )}
             </div>
           }
         />
@@ -352,7 +358,7 @@ export function CampaignDetail({ campaignId }: { campaignId: string }) {
         <Col xs={24} xl={8}>
           <Panel icon={<FileTextOutlined />} title="Configuration" accent={palette.pink}>
             <InfoRow icon={<TeamOutlined />} label="Audience" color={palette.cyan}>
-              {campaign.segment ? <Link href={`/campaigns/segments/${campaign.segment.id}`}>{campaign.segment.name}</Link> : "—"}
+              {campaign.segment ? (canWrite ? <Link href={`/campaigns/segments/${campaign.segment.id}`}>{campaign.segment.name}</Link> : campaign.segment.name) : "—"}
               <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
                 {describeFilters(campaign.segment?.filters).map((c) => <Chip key={c} size="sm" color={palette.violet}>{c}</Chip>)}
               </div>

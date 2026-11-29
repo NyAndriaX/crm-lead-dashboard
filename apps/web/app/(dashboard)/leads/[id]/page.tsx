@@ -1,6 +1,7 @@
 "use client";
 
 /** Fiche lead « 360° » : identité, étape commerciale, analyse IA, activité unifiée et contexte. */
+import { usePermissions } from "@/components/PermissionsProvider";
 import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button, Col, Dropdown, Modal, Row, Select, Skeleton, Tooltip, message } from "antd";
@@ -78,8 +79,9 @@ function ContactRow({ icon, label, value, href, copy }: { icon: ReactNode; label
   );
 }
 
-function StatusFlow({ status, onChange }: { status: LeadStatus; onChange: (s: LeadStatus) => void }) {
-  const allowed = new Set(allowedTransitions(status));
+function StatusFlow({ status, onChange, readOnly = false }: { status: LeadStatus; onChange: (s: LeadStatus) => void; readOnly?: boolean }) {
+  // Lecture seule (rôle sans leads:write) : l'étape est affichée, aucune transition n'est proposée.
+  const allowed = new Set(readOnly ? [] : allowedTransitions(status));
   const idx = FLOW.indexOf(status);
   const lost = status === "PERDU";
   return (
@@ -90,7 +92,7 @@ function StatusFlow({ status, onChange }: { status: LeadStatus; onChange: (s: Le
         const can = allowed.has(s);
         const color = statusColors[s] ?? palette.violet;
         return (
-          <Tooltip key={s} title={current ? "Étape actuelle" : can ? `Passer en « ${STATUS_LABELS[s]} »` : "Transition non autorisée depuis l'étape actuelle"}>
+          <Tooltip key={s} title={current ? "Étape actuelle" : can ? `Passer en « ${STATUS_LABELS[s]} »` : readOnly ? undefined : "Transition non autorisée depuis l'étape actuelle"}>
             <button
               type="button"
               disabled={!can}
@@ -128,6 +130,10 @@ function StatusFlow({ status, onChange }: { status: LeadStatus; onChange: (s: Le
 
 export default function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const { can, ownLeadsOnly } = usePermissions();
+  const canWrite = can("leads:write");
+  const canAssign = can("leads:assign");
+  const canDelete = can("leads:delete");
   const [modal, modalHolder] = Modal.useModal();
   const [lead, setLead] = useState<LeadDTO | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -157,7 +163,8 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
   }, [id]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { api.get<{ data: UserLite[] }>("/users").then((r) => setUsers(r.data.data)).catch(() => {}); }, []);
+  // Liste des utilisateurs : réservée à qui peut assigner (leads:assign).
+  useEffect(() => { if (canAssign) api.get<{ data: UserLite[] }>("/users").then((r) => setUsers(r.data.data)).catch(() => {}); }, [canAssign]);
   useEffect(() => { api.get<{ data: TagRef[] }>("/tags").then((r) => setTagsRef(r.data.data ?? [])).catch(() => {}); }, []);
 
   const userName = useCallback((uid: string) => users.find((u) => u.id === uid)?.name ?? "un commercial", [users]);
@@ -251,29 +258,33 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
               </div>
             </Tooltip>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {lead.email && <a href={`mailto:${lead.email}`}><Button type="primary" icon={<MailOutlined />}>Écrire</Button></a>}
-              <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)} disabled={!!lead.deletedAt}>Modifier</Button>
+              {lead.email && can("inbox:reply") && <a href={`mailto:${lead.email}`}><Button type="primary" icon={<MailOutlined />}>Écrire</Button></a>}
+              {canWrite && <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)} disabled={!!lead.deletedAt}>Modifier</Button>}
               <Link href={`/inbox?leadId=${lead.id}`}><Button icon={<InboxOutlined />}>Conversation</Button></Link>
+              {(canWrite || canDelete) && (
               <Dropdown
                 trigger={["click"]}
                 menu={{
                   items: [
-                    { key: "score", icon: <ReloadOutlined />, label: "Recalculer le score", onClick: () => void recalc() },
-                    { type: "divider" },
-                    lead.deletedAt
-                      ? { key: "restore", icon: <ReloadOutlined />, label: "Restaurer", onClick: () => void restore() }
-                      : { key: "archive", icon: <DeleteOutlined />, label: "Archiver", danger: true, onClick: archive },
+                    ...(canWrite ? [{ key: "score", icon: <ReloadOutlined />, label: "Recalculer le score", onClick: () => void recalc() }] : []),
+                    ...(canWrite && canDelete ? [{ type: "divider" as const }] : []),
+                    ...(canDelete
+                      ? [lead.deletedAt
+                        ? { key: "restore", icon: <ReloadOutlined />, label: "Restaurer", onClick: () => void restore() }
+                        : { key: "archive", icon: <DeleteOutlined />, label: "Archiver", danger: true, onClick: archive }]
+                      : []),
                   ],
                 }}
               >
                 <Button icon={<EllipsisOutlined />} aria-label="Plus d'actions" />
               </Dropdown>
+              )}
             </div>
           </div>
         </div>
         <div style={{ marginTop: 18, position: "relative" }}>
           <div className="nb-eyebrow" style={{ marginBottom: 8 }}>Étape commerciale</div>
-          <StatusFlow status={lead.status} onChange={(s) => void changeStatus(s)} />
+          <StatusFlow status={lead.status} onChange={(s) => void changeStatus(s)} readOnly={!canWrite} />
         </div>
       </div>
 
@@ -391,21 +402,28 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
               <div style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
                 <div style={{ display: "grid", gap: 6 }}>
                   <span className="nb-eyebrow">Commercial assigné</span>
-                  <Select<string>
-                    allowClear
-                    placeholder="Aucun commercial"
-                    value={lead.assignedToId ?? undefined}
-                    onChange={(v) => void assign(v ?? null)}
-                    options={users.map((u) => ({ value: u.id, label: u.name }))}
-                  />
+                  {canAssign ? (
+                    <Select<string>
+                      allowClear
+                      placeholder="Aucun commercial"
+                      value={lead.assignedToId ?? undefined}
+                      onChange={(v) => void assign(v ?? null)}
+                      options={users.map((u) => ({ value: u.id, label: u.name }))}
+                    />
+                  ) : (
+                    <span style={{ fontSize: 13.5, color: "var(--nb-text-2)" }}>
+                      {lead.assignedToId ? (ownLeadsOnly ? "Vous" : "Assigné à un commercial") : "Aucun commercial"}
+                    </span>
+                  )}
                 </div>
                 <div style={{ display: "grid", gap: 6 }}>
-                  <span className="nb-eyebrow">Tags <span style={{ textTransform: "none", letterSpacing: 0 }}>· enregistrés automatiquement</span></span>
+                  <span className="nb-eyebrow">Tags {canWrite && <span style={{ textTransform: "none", letterSpacing: 0 }}>· enregistrés automatiquement</span>}</span>
                   <Select<string[]>
                     mode="tags"
                     placeholder="Ajouter un tag…"
                     value={lead.tags}
                     onChange={(v) => void saveTags(v)}
+                    disabled={!canWrite}
                     tokenSeparators={[","]}
                     options={tagsRef.map((t) => ({ value: t.name, label: t.name }))}
                   />
@@ -415,13 +433,13 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
 
             <Panel icon={<RetweetOutlined />} title="Séquences de relance" accent={palette.violet}>
               {engagement.sequences.length === 0 ? (
-                <div style={{ fontSize: 13, color: "var(--nb-text-3)" }}>Ce lead n&apos;est inscrit dans aucune séquence. <Link href="/sequences">Voir les relances</Link></div>
+                <div style={{ fontSize: 13, color: "var(--nb-text-3)" }}>Ce lead n&apos;est inscrit dans aucune séquence. {can("sequences:manage") && <Link href="/sequences">Voir les relances</Link>}</div>
               ) : (
                 <div style={{ display: "grid", gap: 10 }}>
                   {engagement.sequences.map((s) => {
                     const st = SEQ_LEAD_STATUS[s.status] ?? { label: s.status, color: "#94a0bd" };
                     return (
-                      <Link key={s.id} href={`/sequences/${s.sequence.id}`} style={{ display: "grid", gap: 6, padding: "10px 12px", borderRadius: 14, background: "var(--nb-control)", border: "1px solid var(--nb-border)", color: "inherit" }}>
+                      <Link key={s.id} href={can("sequences:manage") ? `/sequences/${s.sequence.id}` : "#"} onClick={(e) => { if (!can("sequences:manage")) e.preventDefault(); }} style={{ cursor: can("sequences:manage") ? "pointer" : "default", display: "grid", gap: 6, padding: "10px 12px", borderRadius: 14, background: "var(--nb-control)", border: "1px solid var(--nb-border)", color: "inherit" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                           <span style={{ fontWeight: 600, color: "var(--nb-text-strong)" }}>{s.sequence.name}</span>
                           <Chip size="sm" color={st.color} dot>{st.label}</Chip>

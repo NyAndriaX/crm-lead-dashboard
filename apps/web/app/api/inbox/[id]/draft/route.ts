@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { handler, json, noContent, parseBody, requirePermission } from "@/lib/api";
+import { assertInboxMessageVisible } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import { discardAutoReplyDraft, sendAutoReplyDraft } from "@/lib/services/autoReply";
 
@@ -19,6 +20,7 @@ const sendSchema = z.object({
 export const POST = handler<Ctx>(async (req, { params }) => {
   const s = await requirePermission("inbox:reply");
   const { id } = await params;
+  await assertInboxMessageVisible(s, id);
   const body = await parseBody(req, sendSchema);
   const res = await sendAutoReplyDraft(id, body, s.sub);
   await audit({ userId: s.sub, action: "inbox.draft.send", entityType: "InboxMessage", entityId: id, ip: clientIp(req) });
@@ -28,6 +30,7 @@ export const POST = handler<Ctx>(async (req, { params }) => {
 export const DELETE = handler<Ctx>(async (req, { params }) => {
   const s = await requirePermission("inbox:reply");
   const { id } = await params;
+  await assertInboxMessageVisible(s, id);
   await discardAutoReplyDraft(id, s.sub);
   await audit({ userId: s.sub, action: "inbox.draft.discard", entityType: "InboxMessage", entityId: id, ip: clientIp(req) });
   return noContent();

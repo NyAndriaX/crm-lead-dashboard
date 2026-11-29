@@ -98,8 +98,8 @@ export function buildWhere(f: Partial<LeadFilters>): Prisma.LeadWhereInput {
   return buildLeadWhereFromSegmentFilters(f as import("@crm/db").LeadSegmentFilters);
 }
 
-export async function listLeads(q: ListLeadsQuery) {
-  const where = buildWhere(q);
+export async function listLeads(q: ListLeadsQuery, scope: Prisma.LeadWhereInput = {}) {
+  const where: Prisma.LeadWhereInput = { AND: [buildWhere(q), scope] };
   const orderBy = parseSort(q.sort, SORTABLE, { createdAt: "desc" }) as Prisma.LeadOrderByWithRelationInput;
   const [total, rows] = await prisma.$transaction([
     prisma.lead.count({ where }),
@@ -325,8 +325,8 @@ export const EXPORT_COLUMNS = [
 ] as const;
 export type ExportColumn = (typeof EXPORT_COLUMNS)[number];
 
-export async function collectLeadsForExport(filters: Partial<LeadFilters>, columns: ExportColumn[], limit = 50_000) {
-  const where = buildWhere(filters);
+export async function collectLeadsForExport(filters: Partial<LeadFilters>, columns: ExportColumn[], limit = 50_000, scope: Prisma.LeadWhereInput = {}) {
+  const where: Prisma.LeadWhereInput = { AND: [buildWhere(filters), scope] };
   const rows = await prisma.lead.findMany({ where, orderBy: { createdAt: "desc" }, take: limit });
   return rows.map((l) => {
     const dto = toDTO(l);

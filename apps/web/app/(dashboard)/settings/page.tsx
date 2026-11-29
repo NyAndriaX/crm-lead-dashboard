@@ -4,6 +4,7 @@
  * Page Administration — CRM-071.
  * Tabs : Vue d'ensemble · Utilisateurs · Scoring · Imports
  */
+import { RequirePermission, usePermissions } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { EmailHtmlDualEditor } from "@/components/emailing/EmailHtmlDualEditor";
@@ -2053,7 +2054,7 @@ const SECTIONS: Record<SectionKey, SectionDef> = {
   system: { key: "system", icon: <CloudServerOutlined />, title: "Système", desc: "Santé, capacité et file des tâches de fond.", color: "#94a3b8", render: () => <SystemSection /> },
 };
 
-export default function SettingsPage() {
+function SettingsPageContent() {
   const isMobile = useIsMobile();
   const [active, setActive] = useState<SectionKey>("overview");
 
@@ -2146,4 +2147,11 @@ export default function SettingsPage() {
       </div>
     </div>
   );
+}
+
+/** Configuration : Administrateur et Manager uniquement (même règle que le menu). */
+export default function SettingsPage() {
+  const { role } = usePermissions();
+  if (role !== "ADMIN" && role !== "MANAGER") return <RequirePermission perm="settings:manage">{null}</RequirePermission>;
+  return <SettingsPageContent />;
 }

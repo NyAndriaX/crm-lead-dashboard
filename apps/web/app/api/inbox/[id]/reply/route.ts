@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma, createAccountTransport } from "@crm/db";
 import { ApiError, handler, json, parseBody, requirePermission } from "@/lib/api";
+import { assertInboxMessageVisible } from "@/lib/leadScope";
 import { decryptOrNull, encrypt } from "@/lib/crypto";
 
 export const dynamic = "force-dynamic";
@@ -14,9 +15,10 @@ const replySchema = z.object({
 });
 
 export const POST = handler<Ctx>(async (req, { params }) => {
-  await requirePermission("inbox:reply");
+  const s = await requirePermission("inbox:reply");
   const { id: rawId } = await params;
   const id = z.string().min(1).parse(rawId);
+  await assertInboxMessageVisible(s, id);
   const input = await parseBody(req, replySchema);
 
   const original = await prisma.inboxMessage.findUnique({

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { handler, json, parseQuery, requirePermission } from "@/lib/api";
+import { inboxScope } from "@/lib/leadScope";
 import { listInbox } from "@/lib/services/inbox";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ const querySchema = z.object({
 });
 
 export const GET = handler(async (req) => {
-  await requirePermission("inbox:read");
+  const s = await requirePermission("inbox:read");
   const q = parseQuery(req, querySchema);
   const result = await listInbox({
     search: q.search,
@@ -25,6 +26,6 @@ export const GET = handler(async (req) => {
     view: q.view,
     page: q.page,
     pageSize: q.pageSize,
-  });
+  }, inboxScope(s));
   return json(result);
 });

@@ -9,6 +9,7 @@
  * - Filtres : commercial assigné, source, tag, score minimum (PL-04).
  * - Bandeau de métriques : total leads, taux conversion par étape, durée moy. (PL-05).
  */
+import { usePermissions } from "@/components/PermissionsProvider";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button, Col, Input, message, Row, Select, Spin, Tooltip,
@@ -90,6 +91,9 @@ function fullName(l: Lead): string {
 }
 
 export default function PipelinePage() {
+  const { can, ownLeadsOnly } = usePermissions();
+  const canAssign = can("leads:assign");
+  const canMove = can("pipeline:manage");
   const [stages, setStages] = useState<Stage[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
@@ -124,7 +128,8 @@ export default function PipelinePage() {
       const [stagesRes, metricsRes, usersRes] = await Promise.all([
         api.get<{ data: Stage[] }>("/pipeline-stages"),
         api.get<{ data: Metrics }>("/pipeline/metrics"),
-        api.get<{ data: UserOption[] }>("/users"),
+        // Liste des utilisateurs réservée à qui peut assigner : sans cela, son refus (403) bloquait toute la page.
+        canAssign ? api.get<{ data: UserOption[] }>("/users") : Promise.resolve({ data: { data: [] as UserOption[] } }),
       ]);
       setStages(stagesRes.data.data);
       setMetrics(metricsRes.data.data);
@@ -135,7 +140,7 @@ export default function PipelinePage() {
     } finally {
       setLoading(false);
     }
-  }, [fetchLeads]);
+  }, [fetchLeads, canAssign]);
 
   useEffect(() => { void fetchAll(); }, [fetchAll]);
 
@@ -190,6 +195,7 @@ export default function PipelinePage() {
   );
 
   async function onDragEnd(result: DropResult) {
+    if (!canMove) return;
     const { destination, source, draggableId } = result;
     if (!destination) return;
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
@@ -243,7 +249,7 @@ export default function PipelinePage() {
         icon={<ProjectOutlined />}
         title="Pipeline"
         highlight="commercial"
-        subtitle="Glissez-déposez les leads d'une étape à l'autre — le statut suit automatiquement."
+        subtitle={!canMove ? "Consultation du pipeline commercial : leads par étape et indicateurs." : ownLeadsOnly ? "Vos leads par étape. Glissez-déposez une carte : le statut suit automatiquement." : "Glissez-déposez les leads d'une étape à l'autre — le statut suit automatiquement."}
         badges={unassignedCount > 0 ? <Chip color={palette.amber} dot>{unassignedCount} lead(s) sans étape</Chip> : undefined}
         extra={<Button icon={<ReloadOutlined />} onClick={() => fetchAll()}>Actualiser</Button>}
       />
@@ -311,16 +317,18 @@ export default function PipelinePage() {
           allowClear
           style={{ width: 240 }}
         />
-        <Select
-          placeholder="Commercial assigné"
-          allowClear
-          value={filterAssignee}
-          onChange={setFilterAssignee}
-          style={{ width: 190 }}
-          showSearch
-          options={users.map((u) => ({ value: u.id, label: u.name }))}
-          filterOption={(input, opt) => String(opt?.label ?? "").toLowerCase().includes(input.toLowerCase())}
-        />
+        {canAssign && (
+          <Select
+            placeholder="Commercial assigné"
+            allowClear
+            value={filterAssignee}
+            onChange={setFilterAssignee}
+            style={{ width: 190 }}
+            showSearch
+            options={users.map((u) => ({ value: u.id, label: u.name }))}
+            filterOption={(input, opt) => String(opt?.label ?? "").toLowerCase().includes(input.toLowerCase())}
+          />
+        )}
         <Select placeholder="Source" allowClear value={filterSource} onChange={setFilterSource} style={{ width: 170 }} options={allSources.map((s) => ({ value: s, label: s }))} />
         <Select placeholder="Tag" allowClear value={filterTag} onChange={setFilterTag} style={{ width: 160 }} options={allTags.map((t) => ({ value: t, label: t }))} />
         <Select
@@ -389,7 +397,7 @@ export default function PipelinePage() {
                         {stageLeads.map((lead, idx) => {
                           const assignee = users.find((u) => u.id === lead.assignedToId);
                           return (
-                            <Draggable key={lead.id} draggableId={lead.id} index={idx}>
+                            <Draggable key={lead.id} draggableId={lead.id} index={idx} isDragDisabled={!canMove}>
                               {(drag, dragSnap) => (
                                 <div ref={drag.innerRef} {...drag.draggableProps} {...drag.dragHandleProps} style={{ ...drag.draggableProps.style, marginBottom: 10 }}>
                                   <Link href={`/leads/${lead.id}`} style={{ color: "inherit", display: "block" }}>

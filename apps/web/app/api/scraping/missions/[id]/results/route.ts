@@ -49,7 +49,8 @@ export const PATCH = handler<Ctx>(async (req, { params }) => {
 });
 
 export const POST = handler<Ctx>(async (req, { params }) => {
-  const session = await requirePermission("leads:write");
+  // Injecter les résultats d'une mission dans le CRM relève de la prospection (import:run), pas du seul leads:write.
+  const session = await requirePermission("import:run");
   const { id } = await params;
   const missionId = z.string().min(1).parse(id);
   const result = await injectAcceptedLeads(missionId, session.sub);

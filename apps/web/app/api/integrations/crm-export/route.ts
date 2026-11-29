@@ -8,6 +8,7 @@
 import * as XLSX from "xlsx";
 import { z } from "zod";
 import { handler, parseQuery, requirePermission, ApiError } from "@/lib/api";
+import { leadScope } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import { exportLeadsQuery } from "@/lib/schemas/lead";
 import { collectLeadsForExport, EXPORT_COLUMNS, type ExportColumn } from "@/lib/services/leads";
@@ -31,7 +32,7 @@ export const GET = handler(async (req) => {
   }
 
   const columns = [...EXPORT_COLUMNS] as ExportColumn[];
-  const rows = await collectLeadsForExport(q, columns);
+  const rows = await collectLeadsForExport(q, columns, undefined, leadScope(s));
   const mapped = rows.map((r) => mapRowToCrm(r as Record<string, unknown>, target));
   const headers = crmHeaders(target);
 

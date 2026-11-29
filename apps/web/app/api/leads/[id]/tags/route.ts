@@ -1,4 +1,5 @@
 import { handler, json, parseBody, requirePermission } from "@/lib/api";
+import { assertLeadVisible } from "@/lib/leadScope";
 import { audit, clientIp } from "@/lib/audit";
 import { setTagsSchema } from "@/lib/schemas/lead";
 import { setLeadTags } from "@/lib/services/leads";
@@ -11,6 +12,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const PUT = handler<Ctx>(async (req, { params }) => {
   const s = await requirePermission("leads:write");
   const { id } = await params;
+  await assertLeadVisible(s, id);
   const input = await parseBody(req, setTagsSchema);
   const lead = await setLeadTags(id, input, s.sub);
   await audit({ userId: s.sub, action: "lead.tags_set", entityType: "lead", entityId: id, ip: clientIp(req), diff: input });

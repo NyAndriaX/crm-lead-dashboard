@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { prisma } from "@crm/db";
 import { handler, json, parseBody, requirePermission, ApiError } from "@/lib/api";
+import { assertInboxMessageVisible } from "@/lib/leadScope";
 import { categorizeReply, type ReplyCategory } from "@/lib/services/replyCategorizer";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +18,10 @@ const bodySchema = z.object({
 });
 
 export const POST = handler<Ctx>(async (req, { params }) => {
-  await requirePermission("inbox:reply");
+  const s = await requirePermission("inbox:reply");
   const { id: rawId } = await params;
   const id = z.string().min(1).parse(rawId);
+  await assertInboxMessageVisible(s, id);
   const input = await parseBody(req, bodySchema).catch(() => ({ category: undefined }));
 
   const msg = await prisma.inboxMessage.findUnique({ where: { id } });

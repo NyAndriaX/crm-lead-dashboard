@@ -1,5 +1,6 @@
 "use client";
 
+import { usePermissions } from "@/components/PermissionsProvider";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -49,6 +50,9 @@ function LeadsPageInner() {
   const urlQuery = searchParams.get("q") ?? "";
   const [searchText, setSearchText] = useState(urlQuery);
   const router = useRouter();
+  const { can, ownLeadsOnly } = usePermissions();
+  const canWrite = can("leads:write");
+  const canBulk = canWrite || can("leads:assign") || can("leads:delete");
   const [rows, setRows] = useState<LeadDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
@@ -104,11 +108,13 @@ function LeadsPageInner() {
 
   useEffect(() => { void fetchLeads(); }, [fetchLeads]);
   useEffect(() => { api.get<{ data: LeadView[] }>("/lead-views").then((r) => setViews(r.data.data)).catch(() => {}); }, []);
-  useEffect(() => { api.get<{ data: UserLite[] }>("/users").then((r) => setUsers(r.data.data)).catch(() => {}); }, []);
+  // Liste des utilisateurs : réservée à qui peut assigner (leads:assign).
+  useEffect(() => { if (can("leads:assign")) api.get<{ data: UserLite[] }>("/users").then((r) => setUsers(r.data.data)).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.get<{ data: TagDTO[] }>("/tags").then((r) => setTagsRef(r.data.data ?? [])).catch(() => {}); }, []);
   useEffect(() => {
+    if (!can("sequences:manage")) return;
     api.get<{ data: SequenceLite[] }>("/sequences").then((r) => setSequences(r.data.data ?? [])).catch(() => {});
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Bulk actions ──────────────────────────────────────────────────────────
 
@@ -263,8 +269,8 @@ function LeadsPageInner() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <PageHeader
         icon={<TeamOutlined />}
-        title="Leads"
-        subtitle="Tous vos prospects : filtres, statuts, tags, assignation, scoring et export."
+        title={ownLeadsOnly ? "Mes leads" : "Leads"}
+        subtitle={ownLeadsOnly ? "Les prospects qui vous sont assignés : statuts, notes, tags et suivi." : canWrite ? "Tous vos prospects : filtres, statuts, tags, assignation, scoring et export." : "Consultation des prospects : filtres, statuts, scoring et export."}
         extra={
           <>
           <Select
@@ -284,9 +290,11 @@ function LeadsPageInner() {
           ] }}>
             <Button icon={<DownloadOutlined />}>Exporter</Button>
           </Dropdown>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            Nouveau lead
-          </Button>
+          {canWrite && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+              Nouveau lead
+            </Button>
+          )}
           </>
         }
       />
@@ -337,28 +345,37 @@ function LeadsPageInner() {
             {selectedIds.length} lead{selectedIds.length > 1 ? "s" : ""} sélectionné{selectedIds.length > 1 ? "s" : ""}
           </Text>
           <Space wrap>
-            <Tooltip title="Assigner à un commercial">
-              <Button icon={<UserSwitchOutlined />} onClick={() => openBulk("assign")}>Assigner</Button>
-            </Tooltip>
-            <Tooltip title="Changer le statut">
-              <Button icon={<EditOutlined />} onClick={() => openBulk("status")}>Changer statut</Button>
-            </Tooltip>
-            <Tooltip title="Ajouter des tags">
-              <Button icon={<TagsOutlined />} onClick={() => openBulk("tags-add")}>Ajouter tags</Button>
-            </Tooltip>
-            <Tooltip title="Enrichir les leads sélectionnés (email, firmographie, LinkedIn, actu…)">
-              <Button icon={<ThunderboltOutlined />} onClick={() => setEnrichOpen(true)}>Enrichir</Button>
-            </Tooltip>
-            <Dropdown
-              menu={{
-                items: [
-                  { key: "tags-remove", label: <Space><TagsOutlined /> Retirer des tags</Space>, onClick: () => openBulk("tags-remove") },
-                  { key: "enroll-sequence", label: <Space><RetweetOutlined /> Inscrire dans une séquence</Space>, onClick: () => openBulk("enroll-sequence") },
-                ],
-              }}
-            >
-              <Button icon={<MoreOutlined />}>Plus</Button>
-            </Dropdown>
+            {can("leads:assign") && (
+              <Tooltip title="Assigner à un commercial">
+                <Button icon={<UserSwitchOutlined />} onClick={() => openBulk("assign")}>Assigner</Button>
+              </Tooltip>
+            )}
+            {canWrite && (
+              <>
+                <Tooltip title="Changer le statut">
+                  <Button icon={<EditOutlined />} onClick={() => openBulk("status")}>Changer statut</Button>
+                </Tooltip>
+                <Tooltip title="Ajouter des tags">
+                  <Button icon={<TagsOutlined />} onClick={() => openBulk("tags-add")}>Ajouter tags</Button>
+                </Tooltip>
+                <Tooltip title="Enrichir les leads sélectionnés (email, firmographie, LinkedIn, actu…)">
+                  <Button icon={<ThunderboltOutlined />} onClick={() => setEnrichOpen(true)}>Enrichir</Button>
+                </Tooltip>
+                <Dropdown
+                  menu={{
+                    items: [
+                      { key: "tags-remove", label: <Space><TagsOutlined /> Retirer des tags</Space>, onClick: () => openBulk("tags-remove") },
+                      ...(can("sequences:manage")
+                        ? [{ key: "enroll-sequence", label: <Space><RetweetOutlined /> Inscrire dans une séquence</Space>, onClick: () => openBulk("enroll-sequence") }]
+                        : []),
+                    ],
+                  }}
+                >
+                  <Button icon={<MoreOutlined />}>Plus</Button>
+                </Dropdown>
+              </>
+            )}
+            {can("leads:delete") && (
             <Popconfirm
               title={`Supprimer ${selectedIds.length} lead${selectedIds.length > 1 ? "s" : ""} ?`}
               description="Suppression douce — les leads pourront être restaurés."
@@ -369,6 +386,7 @@ function LeadsPageInner() {
             >
               <Button danger icon={<DeleteOutlined />}>Supprimer</Button>
             </Popconfirm>
+            )}
             <Button size="small" type="link" onClick={() => setSelectedIds([])}>
               Annuler la sélection
             </Button>
@@ -380,11 +398,11 @@ function LeadsPageInner() {
         <Table<LeadDTO>
           rowKey="id" columns={columns} dataSource={rows} loading={loading} onChange={onTableChange}
           scroll={{ x: 1100 }}
-          rowSelection={{
+          rowSelection={canBulk ? {
             selectedRowKeys: selectedIds,
             onChange: (keys) => setSelectedIds(keys.map((k) => String(k))),
             preserveSelectedRowKeys: true,
-          }}
+          } : undefined}
           onRow={(r) => ({
             onClick: (e) => {
               // Ne pas naviguer si on clique sur la case à cocher
@@ -560,15 +578,17 @@ function LeadsPageInner() {
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="assignedToId" label="Assigné à">
-            <Select
-              allowClear
-              placeholder="Choisir un commercial…"
-              options={users.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` }))}
-              showSearch
-              filterOption={(input, opt) => String(opt?.label ?? "").toLowerCase().includes(input.toLowerCase())}
-            />
-          </Form.Item>
+          {can("leads:assign") && (
+            <Form.Item name="assignedToId" label="Assigné à">
+              <Select
+                allowClear
+                placeholder="Choisir un commercial…"
+                options={users.map((u) => ({ value: u.id, label: `${u.name} (${u.email})` }))}
+                showSearch
+                filterOption={(input, opt) => String(opt?.label ?? "").toLowerCase().includes(input.toLowerCase())}
+              />
+            </Form.Item>
+          )}
           <Form.Item name="notes" label="Notes">
             <Input.TextArea rows={3} placeholder="Contexte, remarques…" maxLength={10000} showCount />
           </Form.Item>
