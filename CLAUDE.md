@@ -68,6 +68,8 @@ pnpm db:migrate                                # après toute modification de sc
 
 `deploy/README.md`. Un seul serveur : `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build`.
 Le service `migrate` applique `prisma migrate deploy` + `init-prod` avant le démarrage du web.
+Exécution permanente sur un poste de travail (sans nginx) : `deploy/docker-compose.local.yml` + `deploy/.env.local`
+(voir `deploy/README.md`).
 Le CLI Claude Code est embarqué dans les images web et scraper (fournisseur par défaut) ; les autres fournisseurs
 n'ont besoin que d'un accès réseau sortant vers leur API.
 

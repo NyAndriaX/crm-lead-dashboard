@@ -108,3 +108,45 @@ E2E_BASE_URL=https://localhost:8443 E2E_EMAIL=… E2E_PASSWORD=… pnpm --filter
 
 En test local avec des secrets jetables, ajouter `ALLOW_INSECURE_PROD=true` seulement si le garde-fou
 de `lib/env.ts` refuse des valeurs d'exemple — **jamais sur un vrai serveur**.
+
+## Exécution permanente en local (poste de travail)
+
+Pour faire tourner toute la stack sur un poste allumé en continu (sans nginx ni TLS) :
+`deploy/docker-compose.local.yml` — web + tâches de fond, scraper Chromium, MySQL 8.4, mêmes images que la
+production. Interface sur http://localhost:3000, scraper sur :8000, MySQL sur :3307 (ports liés à `127.0.0.1`,
+`BIND_ADDR=0.0.0.0` dans `.env.local` pour ouvrir au réseau local).
+
+```bash
+cp deploy/.env.local.example deploy/.env.local    # compléter les secrets (hex aléatoires)
+docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env.local up -d --build
+curl http://localhost:3000/api/health
+```
+
+Sur une **base neuve**, renseigner `ADMIN_EMAIL` / `ADMIN_PASSWORD` dans `.env.local` : l'administrateur et
+les étapes du pipeline sont créés au premier démarrage (jamais réécrits ensuite). Sur une base existante, les laisser vides.
+
+- **Redémarrage automatique** : `restart: unless-stopped` sur chaque service. Il faut que le démon Docker démarre
+  avec la session (macOS + Colima : `brew services start colima`, Docker Desktop : « Start at login »).
+- **Pas de veille** : le poste doit rester allumé et branché (`caffeinate -s`, ou Réglages Système › Batterie).
+  Les tâches de fond (envois, séquences, synchro IMAP) ne tournent que si le poste est éveillé.
+- **Mémoire** : prévoir ≥ 6 Go pour la VM Docker (`colima start --cpu 4 --memory 6 --disk 60`).
+- **Reprendre une installation faite à la main** (`docker run --name crm-mysql …`) : les noms de conteneurs et
+  de volumes (`crm-mysql-data`, `crm-uploads`) sont ceux du compose, les données sont conservées.
+  `docker rm -f crm-web crm-scraper crm-mysql && docker network rm crm-net`, puis la commande `up -d --build` ci-dessus.
+
+### Reprendre les données d'une autre installation (Render + TiDB, serveur…)
+
+1. Reprendre **telles quelles** ses valeurs `PII_ENCRYPTION_KEY`, `EMAIL_HASH_SECRET`, `AUTH_JWT_SECRET`,
+   `INTERNAL_API_TOKEN`, `SCRAPER_API_KEY` dans `deploy/.env.local` : sans la même clé, emails, téléphones et
+   identifiants SMTP/IMAP chiffrés sont illisibles.
+2. Créer le schéma avec les migrations du projet (`docker compose … up -d mysql migrate`), puis ne verser que les données :
+   ```bash
+   docker run --rm -e MYSQL_PWD mysql:8.4 mysqldump -h<hôte> -P<port> -u<user> --ssl-mode=REQUIRED \
+     --skip-lock-tables --no-tablespaces --no-create-info --complete-insert --skip-triggers --hex-blob \
+     --column-statistics=0 --ignore-table=<base>._prisma_migrations <base> > data.sql
+   ( echo "SET FOREIGN_KEY_CHECKS=0;"; cat data.sql; echo "SET FOREIGN_KEY_CHECKS=1;" ) \
+     | docker exec -i crm-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 crm
+   ```
+   TiDB n'accepte pas `--single-transaction` (savepoints). Supprimer `data.sql` ensuite : il contient des données personnelles.
+3. **Suspendre l'ancienne installation** avant de démarrer les tâches de fond : sinon campagnes, séquences et
+   synchro IMAP s'exécutent en double sur les mêmes comptes de messagerie.

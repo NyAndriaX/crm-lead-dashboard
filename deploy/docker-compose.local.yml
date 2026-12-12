@@ -1,0 +1,112 @@
+# CRM Lead — exécution PERMANENTE EN LOCAL (poste de travail, sans nginx ni TLS).
+#
+#   Navigateur ──► localhost:3000  web (Next.js : UI + API + tâches de fond) ──► mysql
+#                                    └──► scraper (FastAPI + Chromium)
+#
+# Même images que la production (apps/web/Dockerfile, apps/scraper/Dockerfile), mais :
+#   - pas de nginx / certbot : le web est publié sur http://localhost:3000 ;
+#   - ports liés à 127.0.0.1 par défaut (BIND_ADDR=0.0.0.0 pour ouvrir au réseau local) ;
+#   - MySQL joignable sur localhost:3307 (Prisma Studio, mysqldump…) ;
+#   - noms de conteneurs et de volumes fixes : une installation créée à la main avec
+#     `docker run --name crm-mysql …` est reprise telle quelle (voir deploy/README.md).
+#
+#   cp deploy/.env.local.example deploy/.env.local   # puis compléter les secrets
+#   docker compose -f deploy/docker-compose.local.yml --env-file deploy/.env.local up -d --build
+#
+# Tout redémarre seul (restart: unless-stopped) tant que le démon Docker tourne (Colima, Docker Desktop).
+# Le poste doit rester allumé et ne pas se mettre en veille (voir deploy/README.md).
+
+name: crm-local
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: mysql://crm:${MYSQL_PASSWORD:-crm}@mysql:3306/crm
+  APP_BASE_URL: http://localhost:3000
+  SCRAPER_API_URL: http://scraper:8000
+  UPLOAD_DIR: /app/uploads
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: crm-mysql
+    restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    environment:
+      MYSQL_DATABASE: crm
+      MYSQL_USER: crm
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-crm}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      TZ: UTC
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -ucrm -p$${MYSQL_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  # One-shot à chaque démarrage : migrations Prisma versionnées. `init-prod` (administrateur +
+  # étapes du pipeline) ne tourne que sur une base neuve, quand ADMIN_EMAIL est renseigné.
+  migrate:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      target: build
+    image: crm-local-migrate
+    restart: "no"
+    env_file: .env.local
+    environment: *app-env
+    command:
+      - sh
+      - -c
+      - |
+        pnpm --filter @crm/db migrate:deploy
+        if [ -n "$${ADMIN_EMAIL:-}" ]; then pnpm --filter @crm/db init-prod; fi
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      target: runtime
+    image: crm-web:local
+    container_name: crm-web
+    restart: unless-stopped
+    env_file: .env.local
+    environment: *app-env
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:3000:3000"
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      scraper:
+        condition: service_started
+
+  scraper:
+    build:
+      context: ..
+      dockerfile: apps/scraper/Dockerfile
+    image: crm-scraper:local
+    container_name: crm-scraper
+    restart: unless-stopped
+    env_file: .env.local
+    shm_size: 1gb # Chromium : /dev/shm trop petit par défaut
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:8000:8000"
+
+networks:
+  default:
+    name: crm-net
+
+volumes:
+  mysql-data:
+    name: crm-mysql-data
+  uploads:
+    name: crm-uploads
