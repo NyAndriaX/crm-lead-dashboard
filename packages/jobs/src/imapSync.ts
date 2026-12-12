@@ -393,6 +393,74 @@ export async function ingestParsedMessage(parsed: ParsedMail, rawSource?: Buffer
   return { saved: true, leadMatched: Boolean(leadId) };
 }
 
+/** Concurrence du traitement des réponses (analyse IA comprise). `IMAP_INGEST_CONCURRENCY`, 1 à 6, défaut 3. */
+export function ingestConcurrency(): number {
+  const n = Number(process.env.IMAP_INGEST_CONCURRENCY ?? 3);
+  return Number.isFinite(n) ? Math.min(6, Math.max(1, Math.trunc(n))) : 3;
+}
+
+/** Exécute `fn` sur chaque élément, `limit` à la fois (l'ordre de fin n'est pas garanti). */
+export async function runPool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++]!;
+      await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/**
+ * UID déjà traités, par compte et par UIDVALIDITY (en mémoire, bornés). Évite de retélécharger à chaque passage
+ * les messages du jour déjà vus, y compris ceux qui n'aboutissent pas à une ligne en base (rapports de non-remise…).
+ * Après un redémarrage du process, un seul passage les revérifie (en-têtes seuls).
+ */
+const SEEN_MAX = 5000;
+const seenByAccount = new Map<string, Set<number>>();
+export function seenUidsFor(accountId: string, uidValidity: string): Set<number> {
+  const key = `${accountId}:${uidValidity}`;
+  let set = seenByAccount.get(key);
+  if (!set) {
+    set = new Set();
+    seenByAccount.set(key, set);
+  }
+  if (set.size > SEEN_MAX) {
+    for (const u of [...set].sort((a, b) => a - b).slice(0, set.size - SEEN_MAX)) set.delete(u);
+  }
+  return set;
+}
+
+/**
+ * À partir des en-têtes (UID + Message-ID), sépare les messages déjà enregistrés en base (`known`, jamais
+ * retéléchargés) de ceux à télécharger (`toFetch`). Les doublons de Message-ID dans un même lot sont ignorés.
+ */
+async function selectNewMessages(
+  heads: { uid: number; messageId: string | null }[],
+): Promise<{ toFetch: number[]; known: number[] }> {
+  const ids = [...new Set(heads.map((h) => h.messageId).filter((m): m is string => Boolean(m)))];
+  const inDb = new Set<string>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = await prisma.inboxMessage.findMany({
+      where: { messageId: { in: ids.slice(i, i + 500) }, direction: "inbound" },
+      select: { messageId: true },
+    });
+    for (const r of rows) if (r.messageId) inDb.add(r.messageId);
+  }
+  const toFetch: number[] = [];
+  const known: number[] = [];
+  const queued = new Set<string>();
+  for (const h of heads) {
+    if (h.messageId && inDb.has(h.messageId)) known.push(h.uid);
+    else if (h.messageId && queued.has(h.messageId)) known.push(h.uid); // doublon du lot
+    else {
+      if (h.messageId) queued.add(h.messageId);
+      toFetch.push(h.uid);
+    }
+  }
+  return { toFetch, known };
+}
+
 async function syncOneAccount(row: ImapRow): Promise<{
   account: string;
   fetched: number;
@@ -428,32 +496,56 @@ async function syncOneAccount(row: ImapRow): Promise<{
   try {
     await client.connect();
     const lock = await client.getMailboxLock("INBOX");
+    // Contenu complet des seuls messages encore inconnus (voir `selectNewMessages`).
+    const batch: { uid: number; source: Buffer }[] = [];
+    let seen: Set<number> = new Set();
     try {
-      const search = await client.search({ since });
+      // UID plutôt que numéros de séquence : stables d'un passage à l'autre.
+      const search = await client.search({ since }, { uid: true });
       const uids = Array.isArray(search) ? search : [];
       if (uids.length > 0) {
-        for await (const msg of client.fetch(uids, { source: true, envelope: true }) as AsyncIterable<FetchMessageObject>) {
-          fetched++;
-          if (!msg.source) continue;
-          try {
-            const parsed = await simpleParser(msg.source);
-            const r = await ingestParsedMessage(parsed, msg.source);
-            if (r.saved) saved++;
-            if (r.leadMatched) matched++;
-            if (r.bounce === "hard" || r.bounce === "soft") bounces++;
-          } catch (e) {
-            console.error(`[imap-sync] parse error account=${row.label} uid=${msg.uid}:`, e instanceof Error ? e.message : e);
+        const validity = String(client.mailbox ? client.mailbox.uidValidity : "");
+        seen = seenUidsFor(row.id, validity);
+        const candidates = uids.filter((u) => !seen.has(u));
+        if (candidates.length > 0) {
+          // 1. En-têtes seuls (Message-ID) : très léger, même pour une journée chargée.
+          const heads: { uid: number; messageId: string | null }[] = [];
+          for await (const m of client.fetch(candidates, { uid: true, envelope: true }, { uid: true }) as AsyncIterable<FetchMessageObject>) {
+            heads.push({ uid: m.uid, messageId: normalizeMessageId(m.envelope?.messageId ?? null) });
+          }
+          // 2. Seuls les messages absents de la base sont téléchargés en entier.
+          const { toFetch, known } = await selectNewMessages(heads);
+          for (const u of known) seen.add(u);
+          if (toFetch.length > 0) {
+            for await (const msg of client.fetch(toFetch, { uid: true, source: true }, { uid: true }) as AsyncIterable<FetchMessageObject>) {
+              if (msg.source) batch.push({ uid: msg.uid, source: msg.source });
+            }
           }
         }
       }
     } finally {
       lock.release();
     }
+    await client.logout();
+
+    // Traitement hors verrou et connexion fermée : l'analyse IA d'une réponse dure plusieurs secondes.
+    fetched = batch.length;
+    await runPool(batch, ingestConcurrency(), async (msg) => {
+      try {
+        const parsed = await simpleParser(msg.source);
+        const r = await ingestParsedMessage(parsed, msg.source);
+        if (r.saved) saved++;
+        if (r.leadMatched) matched++;
+        if (r.bounce === "hard" || r.bounce === "soft") bounces++;
+        seen.add(msg.uid); // traité : inutile de le retélécharger aux passages suivants
+      } catch (e) {
+        console.error(`[imap-sync] parse error account=${row.label} uid=${msg.uid}:`, e instanceof Error ? e.message : e);
+      }
+    });
     await prisma.imapConfig.update({
       where: { id: row.id },
       data: { lastSyncAt: startedAt },
     });
-    await client.logout();
     return { account: row.label, fetched, saved, matched, bounces };
   } catch (e) {
     try { await client.close(); } catch { /* ignore */ }
