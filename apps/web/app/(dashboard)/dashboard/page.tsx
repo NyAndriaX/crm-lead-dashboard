@@ -90,7 +90,8 @@ export default function DashboardPage() {
       })).filter((d) => d.value > 0)
     : [];
   const bars = (stats?.dailyLeads ?? []).map((d) => ({
-    label: new Date(d.date).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" }),
+    // `d.date` = AAAA-MM-JJ (jour calendaire) : lu en UTC et affiché en UTC pour ne jamais glisser d'un jour.
+    label: new Date(`${d.date}T00:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", timeZone: "UTC" }),
     value: d.leads,
   }));
 

@@ -66,7 +66,8 @@ export const GET = handler(async () => {
         where: { ...baseWhere, createdAt: { gte: day, lt: nextDay } },
       });
       return {
-        date: day.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }),
+        // Date ISO (AAAA-MM-JJ) : c'est la page qui la met en forme (un texte localisé n'est pas relisible par `new Date`).
+        date: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`,
         leads: count,
       };
     }),
